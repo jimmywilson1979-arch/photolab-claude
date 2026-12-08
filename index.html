@@ -274,6 +274,8 @@ const MIX = [['red','Reds',0,'#e5484d'],['orange','Oranges',30,'#f08c2e'],['yell
 for(const [c,label] of MIX) P.push([c+'H',label+' hue',-100,100,1,'mix'],[c+'S',label+' saturation',-100,100,1,'mix'],[c+'L',label+' brightness',-100,100,1,'mix']);
 const MIXC = MIX.map(m=>m[2]);
 const ZERO = Object.fromEntries(P.map(p=>[p[0],0]));
+var CLAUDE_LOOK = { id:'claude', name:'✦ Claude', p:{} };
+function clOwn(ph){ return !!(ph && ph.claude && ph.claude.status!=='rejected') }
 const SKIN_ON = p => !!(p.skinWarm||p.skinLight||p.skinSmooth||p.skinTint);
 const PEOPLE_ON = p => !!(p.bgBlur||p.subject) || SKIN_ON(p);
 const BUILTIN = [
@@ -321,6 +323,7 @@ const lookById = id => allLooks().find(l=>l.id===(MERGED[id] || id));
 const look = () => currentLook===AUTO_ID ? AUTO_LOOK : (lookById(currentLook) || BUILTIN[4]);
 // the look a given photo actually uses: its own override, else its auto mode, else the look picked for all
 function lookFor(ph){
+  if(clOwn(ph)) return CLAUDE_LOOK;
   if(ph && ph.lookId){ const l = lookById(ph.lookId); if(l) return l }
   if(currentLook===AUTO_ID) return lookById(MODES[(ph && ph.mode) || 'general'][0]) || BUILTIN[0];
   return look();
@@ -768,8 +771,6 @@ async function addFiles(list){
   }
   updateBar();
 }
-const CLAUDE_LOOK = { id:'claude', name:'✦ Claude', p:{} };
-const clOwn = ph => !!(ph && ph.claude && ph.claude.status!=='rejected');
 function params(ph){ if(clOwn(ph)) return combine(null, CLAUDE_LOOK, ph.fine, 0, 0); return combine(autoFor(ph), lookFor(ph), ph.fine, $('autoStr').value/100, $('strength').value/100) }
 // Local analysis handles exposure, tones and cold casts; Gemini (if on) only rules on whether warmth is a cast or natural.
 function autoFor(ph){
@@ -2919,7 +2920,7 @@ How these sliders behave (from testing this exact app):
 - A sky that is already pure white (top_third_blown_pct high) cannot be brought back by sliders. Keep it from getting worse and say so in retouch_tip.
 - Skin: in this app's measurement, well-coloured skin usually reads skin_r_to_b about 1.5 to 2.1 (lower in bright light, higher in golden light). Below about 1.3 the skin has a cold or blue cast (for example under a blue awning); trust your eyes too. Fix that with skinWarm +20 to +60 rather than global temp when the scene has blue things that should stay blue. skinTint: negative adds green, positive adds magenta, small values only (±5 to ±15). skinLight +10 to +40 lifts shaded faces. skinSmooth 10 to 30 for close portraits only; 0 for groups or small faces. If skin_r_to_b is above about 2.3, or faces look red or orange, don't warm them; consider skinWarm slightly negative.
 - subject, skin* sliders only work when people_found is true.
-- Night and fireworks: nightGlow 30 to 60, nightDetail 30 to 50, noise 30 to 60, and lift shadows gently.
+- Night and fireworks (brightness_median below about 0.3): nightGlow 20 to 50, noise 30 to 60, shadows +20 to +40. nightDetail (Cloud detail) tone-maps the whole photo and sets a black point: only use it (20 to 40) when the photo is mostly night sky (moon, stars, clouds); for towns, buildings, fireworks over a city or people keep it at 0. Never make blacks negative, keep contrast at 0 to +5, and leave clarity, dehaze and texture at 0: on night shots they crush dark roofs and walls to black and draw halos round lights and white walls.
 - Don't stack global warmth on a photo that is already golden (sunsets): use highlights/shadows/vibrance instead.
 
 Straighten: "lines" in the measurements gives the vertical lean (kv, 0 = straight) and tilt (degrees) that would be corrected. Set "straighten": true only when the photo has buildings, posts or a horizon, the lean or tilt is clearly visible to you (roughly |kv| >= 0.04 or |tilt| >= 0.6), and the horizon would not end up crooked. Wide-angle shots of railings or roofs can fool the measurement: if what you see disagrees with it, don't straighten. Never for portraits.
@@ -2939,6 +2940,27 @@ async function clCall(b64, text){
   if(!r.ok){ const m = d.error && d.error.message || ('HTTP '+r.status); throw new Error(r.status===401 ? 'Anthropic key not accepted — check it in the Claude panel' : m) }
   const t = (d.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('');
   try{ return JSON.parse(t) }catch(e){ const m = t.match(/\{[\s\S]*\}/); if(m) return JSON.parse(m[0]); throw new Error('Claude’s reply wasn’t readable') }
+}
+
+/* ---------- safety check: render Claude's settings on the small copy and pull back anything that crushes or clips ---------- */
+function clTones(img){ const d=img.data, n=d.length/4; let lo=0, hi=0; for(let i=0;i<d.length;i+=4){ const y=(0.2126*d[i]+0.7152*d[i+1]+0.0722*d[i+2])/255; if(y<0.03) lo++; if(y>0.985) hi++ } return { lo: lo/n*100, hi: hi/n*100 } }
+function clTry(ph, set){ const src=ph.thumb, out=new ImageData(src.width, src.height), p=combine(null, CLAUDE_LOOK, set, 0, 0);
+  const s2=prep(src, ph, p); render(s2, out, p, auxFor(s2, p, ph)); return clTones(out) }
+function clGuard(ph, set){
+  const base = clTones(ph.thumb), notes = []; let t;
+  for(let pass=0; pass<4; pass++){
+    try{ t = clTry(ph, set) }catch(e){ console.warn(e); return notes }
+    const crushed = t.lo > Math.max(base.lo*2, base.lo+4), clipped = t.hi > base.hi + 2;
+    if(!crushed && !clipped) break;
+    if(crushed){ if((set.nightDetail||0)>0) set.nightDetail = set.nightDetail>=16 ? Math.round(set.nightDetail/2) : 0;
+      if((set.blacks||0)<0) set.blacks = Math.round(set.blacks/2) > -4 ? 0 : Math.round(set.blacks/2);
+      for(const k of ['contrast','clarity','dehaze','texture']) if((set[k]||0)>0) set[k] = Math.round(set[k]/2);
+      set.shadows = Math.min(60, (set.shadows||0) + 10); if(!notes.includes('eased off crushed shadows')) notes.push('eased off crushed shadows') }
+    if(clipped){ set.highlights = Math.max(-100, (set.highlights||0) - 15); if((set.whites||0)>0) set.whites = Math.round(set.whites/2); if((set.exposure||0)>0) set.exposure = Math.round(set.exposure*10)/20;
+      if(!notes.includes('held back blown highlights')) notes.push('held back blown highlights') }
+    for(const k in set) if(!set[k]) delete set[k];
+  }
+  return notes;
 }
 
 /* ---------- one photo ---------- */
@@ -2964,11 +2986,12 @@ async function clEdit(ph){
   if(res.crop === 'suggested' && sug){ geo = { aspect: sug.aspect, zoom: sug.zoom, ox: sug.ox, oy: sug.oy, angle: 0 } }
   else if(res.crop && typeof res.crop === 'object'){ const c = res.crop;
     geo = { aspect: CL_ASPECTS.includes(c.aspect) ? c.aspect : 'orig', zoom: clamp(Number(c.zoom)||1, 1, 1.6), ox: clamp(Number(c.ox)||0, -1, 1), oy: clamp(Number(c.oy)||0, -1, 1), angle: 0 } }
+  const guard = clGuard(ph, set);
   snap(ph);
   ph.fine = set; ph.geo = geo && geoActive(geo) ? geo : undefined;
   let straight = null; if(res.straighten === true){ try{ straight = await clStraighten(ph, lines) }catch(e){ console.warn(e) } }
   ph.claude = { status: 'pending', at: Date.now(), model: CL.model, scene: String(res.scene||'').slice(0,80), problems: (res.problems||[]).slice(0,6).map(s=>String(s).slice(0,90)),
-    summary: String(res.summary||'').slice(0,320), tip: String(res.retouch_tip||'').slice(0,200), straight, cropped: !!ph.geo && JSON.stringify(ph.geo)!==JSON.stringify(was.geo), was, before };
+    summary: String(res.summary||'').slice(0,320) + (guard.length ? ' (Safety check: ' + guard.join(', ') + '.)' : ''), tip: String(res.retouch_tip||'').slice(0,200), straight, cropped: !!ph.geo && JSON.stringify(ph.geo)!==JSON.stringify(was.geo), was, before };
   saveMetaSoon(ph); drawTile(ph); clRefreshEditor(ph);
   return ph.claude;
 }
