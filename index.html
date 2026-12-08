@@ -2981,7 +2981,8 @@ async function clUndo(ph){
 function clKeep(ph){ if(ph.claude && ph.claude.status==='pending'){ ph.claude.status='kept'; saveMetaSoon(ph); drawTile(ph) } }
 function clRefreshEditor(ph){ if(sel>=0 && photos[sel]===ph){ try{ buildPhotoLooks(); buildFine(); syncCropZoom(ph); drawEditor(true) }catch(e){ console.warn(e) } clEditorNote(ph) } }
 function clChangesText(ph){
-  const parts = Object.entries(ph.fine).map(([k,v])=>{ const q=P.find(q=>q[0]===k); return (q?q[1]:k)+' '+(v>0?'+':'')+(k==='exposure'?v.toFixed(2):v) });
+  const parts = Object.entries(ph.fine).filter(([k,v])=>typeof v==='number' && v!==0 && P.some(q=>q[0]===k))
+    .map(([k,v])=>{ const q=P.find(q=>q[0]===k); return q[1]+' '+(v>0?'+':'')+(k==='exposure'?v.toFixed(2):v) });
   if(ph.claude && ph.claude.straight) parts.push('straightened');
   if(ph.claude && ph.claude.cropped) parts.push('cropped');
   return parts.join(' · ');
@@ -3004,7 +3005,12 @@ function clSheet(html){ const sh=document.createElement('div'); sh.className='cl
   .clPair img,.clPair canvas{width:100%;height:auto;display:block;border-radius:8px} .clPair figcaption{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 6px;border-radius:6px}
   .clRevBar{position:fixed;left:0;right:0;bottom:0;z-index:76;background:var(--panel);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center}
   .clTip{color:#e8a184}
-  #syncPanel{display:none!important}`;
+  #syncPanel{display:none!important}
+  #clOne{width:100%;justify-content:center} #clOneNote{margin-top:6px}
+  .phone #clBox{flex:0 0 auto;display:flex;gap:10px;align-items:center;margin:8px 10px 0!important}
+  .phone #clOne{width:auto;flex:0 0 auto;padding:9px 12px;white-space:nowrap}
+  .phone #clOneNote{flex:1;margin:0;font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+  .phone #clOneNote.open{display:block;-webkit-line-clamp:unset;max-height:32vh;overflow:auto}`;
   document.head.appendChild(css);
 
   // home: Claude panel
@@ -3035,22 +3041,28 @@ function clSheet(html){ const sh=document.createElement('div'); sh.className='cl
 
   // editor: ask Claude about this photo
   const box = document.createElement('div'); box.id='clBox'; box.style.margin='4px 0 10px';
-  box.innerHTML = `<button class="btn cl" id="clOne" style="width:100%;justify-content:center">✦ Ask Claude to edit this photo</button><div id="clOneNote" class="note" style="margin-top:6px"></div>`;
-  $('cmpHint').after(box);   // under the photo, so it shows whichever tab is open
+  box.innerHTML = `<button class="btn cl" id="clOne">✦ Ask Claude to edit this photo</button><div id="clOneNote" class="note"></div>`;
+  // desktop: under the photo; phone: a slim bar between the photo and the sliders (the photo area is a row there)
+  const place = ()=>{ if(isPhone()) $('photoArea').after(box); else $('cmpHint').after(box); clLabel() };
+  place(); PHONE_MQ.addEventListener('change', place);
+  $('clOneNote').onclick = ()=> $('clOneNote').classList.toggle('open');
   $('clOne').onclick = async ()=>{ const ph = photos[sel]; if(!ph) return; const b=$('clOne');
     if(!CL.key){ toast('Add your Anthropic key in the Claude panel on the main screen'); return }
-    b.disabled = true; b.textContent = 'Claude is looking at the photo…';
+    b.disabled = true; b.textContent = isPhone() ? 'Looking…' : 'Claude is looking at the photo…';
     try{ await clEdit(ph); if(photos[sel]===ph) clAskKeep(ph) }
     catch(e){ toast('Claude: ' + (e.message||e)) }
-    finally{ b.disabled = false; b.textContent = '✦ Ask Claude again' } };
+    finally{ b.disabled = false; clLabel() } };
 })();
+function clLabel(){ const b=$('clOne'); if(!b || b.disabled) return; const ph=photos[sel], again = ph && ph.claude;
+  b.textContent = isPhone() ? (again ? '✦ Again' : '✦ Ask Claude') : (again ? '✦ Ask Claude again' : '✦ Ask Claude to edit this photo') }
 function clEditorNote(ph){
   const n = $('clOneNote'); if(!n || photos[sel]!==ph) return;
-  if(!ph.claude){ n.textContent = 'Claude looks at faces, skin, sky, colour, straightening and crop, then sets the sliders. You can still fine-tune them after.'; $('clOne').textContent='✦ Ask Claude to edit this photo'; return }
+  n.classList.remove('open');
+  if(!ph.claude){ n.textContent = 'Claude looks at faces, skin, sky, colour, straightening and crop, then sets the sliders. You can fine-tune after.'; clLabel(); return }
   const c = ph.claude;
   n.innerHTML = c.status==='rejected' ? 'You undid Claude’s edit on this photo.' :
     `<b>${clEsc(c.scene||'Claude’s edit')}</b>${c.status==='pending'?' · not reviewed yet':''}<br>${clEsc(c.summary)}<br><span style="opacity:.8">${clEsc(clChangesText(ph))}</span>${c.tip?`<br><span class="clTip">✦ ${clEsc(c.tip)}</span>`:''}`;
-  $('clOne').textContent = '✦ Ask Claude again';
+  clLabel();
 }
 // keep the editor note in step whenever a photo is opened
 { const _open = openEditor; openEditor = async function(i){ const r = await _open.apply(this, arguments); try{ clEditorNote(photos[sel]) }catch(e){} return r } }
