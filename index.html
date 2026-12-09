@@ -3122,7 +3122,7 @@ function clLabel(){ const b=$('clOne'); if(!b || b.disabled) return; const ph=ph
 function clEditorNote(ph){
   const n = $('clOneNote'); if(!n || photos[sel]!==ph) return;
   n.classList.remove('open');
-  const ai = ph.aiAltered ? `<span class="clTip">AI-altered by ChatGPT from ${clEsc(ph.aiAltered.from)}: “${clEsc(ph.aiAltered.request)}”${ph.aiAltered.peopleBack?' · people kept as shot':''}</span><br>` : '';
+  const ai = ph.aiAltered ? `<span class="clTip">AI-altered by ChatGPT from ${clEsc(ph.aiAltered.from)}: “${clEsc(ph.aiAltered.request)}”${ph.aiAltered.area?' · only the marked area changed':ph.aiAltered.peopleBack?' · people kept as shot':''}</span><br>` : '';
   if(!ph.claude && ai){ n.innerHTML = ai + 'Tap ✦ Ask Claude to finish it.'; clLabel(); return }
   if(!ph.claude){ n.textContent = 'Claude looks at faces, skin, sky, colour, straightening and crop, then sets the sliders. You can fine-tune after.'; clLabel(); return }
   const c = ph.claude;
@@ -3215,7 +3215,7 @@ Rules for "prompt":
 - New elements must fit the scene's perspective and look like part of a real photograph; photorealistic; no text, logos or watermarks.
 - Keep the light on the people as it is; don't relight faces.
 "keep_people": true unless the request is to change the people themselves (their clothes, adding hats, turning them into a cartoon, etc.), or to remove a person.`;
-const CL_BIG_IDEAS = ['Swap the sky for a golden sunset', 'Remove the people in the background', 'Turn it into a snowy Christmas scene', 'Make the sky clear blue', 'Tidy the background, remove clutter'];
+const CL_BIG_IDEAS = ['Remove the sun streak / lens flare', 'Swap the sky for a golden sunset', 'Remove the people in the background', 'Turn it into a snowy Christmas scene', 'Make the sky clear blue', 'Tidy the background, remove clutter'];
 function clBigSheet(ph){
   if(!CL.key){ toast('Add your Anthropic key in the Claude panel first'); return }
   if(!CL.okey){ toast('Add your OpenAI key in the Claude panel first'); return }
@@ -3223,11 +3223,17 @@ function clBigSheet(ph){
     <p class="note" style="margin:0">Say what you want changed. Claude writes the instruction, ChatGPT makes it, and your people are put back exactly as they were. You get a new photo; this one stays as it is.</p>
     <textarea id="clBigIn" class="clIn" rows="3" placeholder="e.g. swap the white sky for a warm sunset sky"></textarea>
     <div class="clChips">${CL_BIG_IDEAS.map(t=>`<button class="btn ghost" data-idea="${clEsc(t)}">${clEsc(t)}</button>`).join('')}</div>
-    <label class="note row" style="gap:6px"><input type="checkbox" id="clBigKeep" checked> Keep people exactly as they are</label>
+    <div class="row" style="align-items:center;gap:8px"><button class="btn ghost" id="clBigArea">✎ Mark the area to change</button><span class="note" id="clBigAreaNote">Optional. Best for flares, streaks or one thing to remove: only the part you paint changes, everything else stays exactly as shot.</span></div>
+    <label class="note row" style="gap:6px" id="clBigKeepRow"><input type="checkbox" id="clBigKeep" checked> Keep people exactly as they are</label>
     <div id="clBigSteps" class="clSteps"></div>
     <div class="row"><button class="btn cl" id="clBigGo" style="flex:1;justify-content:center">Make it</button><button class="btn ghost" id="clBigX" style="flex:1;justify-content:center">Cancel</button></div>`);
   const $s = id => sh.querySelector('#'+id);
   sh.querySelectorAll('[data-idea]').forEach(b=> b.onclick = ()=>{ $s('clBigIn').value = b.dataset.idea });
+  let area = null;
+  const areaUI = ()=>{ $s('clBigArea').textContent = area ? '✎ Redo the area' : '✎ Mark the area to change';
+    $s('clBigAreaNote').textContent = area ? 'Area marked ✓  Only the painted part will change.' : 'Optional. Best for flares, streaks or one thing to remove: only the part you paint changes, everything else stays exactly as shot.';
+    $s('clBigKeepRow').style.display = area ? 'none' : '' };
+  $s('clBigArea').onclick = async ()=>{ sh.style.display = 'none'; const m = await clPaintArea(ph, area); sh.style.display = ''; if(m !== undefined) area = m; areaUI() };
   $s('clBigX').onclick = ()=> sh.remove();
   $s('clBigGo').onclick = async ()=>{
     const req = $s('clBigIn').value.trim(); if(!req){ $s('clBigIn').focus(); return }
@@ -3235,7 +3241,7 @@ function clBigSheet(ph){
     const steps = ['Claude is planning the change', 'ChatGPT is making it (can take a minute)', 'Putting your people back', 'Saving as a new photo'];
     const show = k => { $s('clBigSteps').innerHTML = steps.map((t,i)=>`<div class="${i<k?'done':i===k?'on':''}">${i<k?'✓':i===k?'…':'·'} ${t}</div>`).join('') };
     try{
-      const nph = await clBigChange(ph, req, $s('clBigKeep').checked, show);
+      const nph = await clBigChange(ph, req, $s('clBigKeep').checked, show, area);
       sh.remove(); toast('New AI-altered photo added');
       const i = photos.indexOf(nph); if(i>=0) openEditor(i);
     }catch(e){ $s('clBigSteps').innerHTML += `<div class="clTip">✕ ${clEsc(e.message||e)}</div>`; $s('clBigGo').disabled = false; $s('clBigX').disabled = false }
@@ -3243,32 +3249,48 @@ function clBigSheet(ph){
 }
 function clFitSize(w, h, maxSide){ const k = Math.min(1, maxSide/Math.max(w,h)); let W = Math.round(w*k/16)*16, H = Math.round(h*k/16)*16;
   const r = W/H; if(r>3) W = H*3; if(r<1/3) H = W*3; return [Math.max(256,W), Math.max(256,H)] }
-async function clOpenAIEdit(dataUrl, prompt, size){
+async function clOpenAIEdit(dataUrl, prompt, size, maskUrl){
+  const body = { model: CL.omodel, prompt, images:[{ image_url: dataUrl }], size, quality:'high', output_format:'jpeg', n:1 };
+  if(maskUrl) body.mask = { image_url: maskUrl };
   const r = await fetch('https://api.openai.com/v1/images/edits', { method:'POST',
-    headers:{ 'Authorization':'Bearer '+CL.okey, 'Content-Type':'application/json' },
-    body: JSON.stringify({ model: CL.omodel, prompt, images:[{ image_url: dataUrl }], size, quality:'high', output_format:'jpeg', n:1 }) });
+    headers:{ 'Authorization':'Bearer '+CL.okey, 'Content-Type':'application/json' }, body: JSON.stringify(body) });
   const d = await r.json().catch(()=>({}));
   if(!r.ok){ const m = (d.error && d.error.message) || ('HTTP '+r.status);
+    if(maskUrl && r.status===400 && /mask/i.test(m)) return clOpenAIEdit(dataUrl, prompt, size, null);   // model won't take a mask: the app still only uses the painted part
     if(r.status===401) throw new Error('OpenAI key not accepted — check it in the Claude panel');
     if(r.status===429 && /quota|billing|credit/i.test(m)) throw new Error('OpenAI account needs credit — add some under Billing');
     throw new Error('ChatGPT: ' + m) }
   const b64 = d.data && d.data[0] && d.data[0].b64_json; if(!b64) throw new Error('ChatGPT sent no picture back');
   return await (await fetch('data:image/jpeg;base64,'+b64)).blob();
 }
-async function clBigChange(ph, request, keepWanted, show){
+async function clBigChange(ph, request, keepWanted, show, area){
   show(0);
   const bmp = await decode(ph); const full = clMk(bmp.width, bmp.height); full.getContext('2d').drawImage(bmp,0,0); bmp.close();
-  const look = clScaled(full, 1024).toDataURL('image/jpeg', 0.85).split(',')[1];
-  const plan = await clCall(look, `The photographer's request: "${request.replace(/"/g,"'").slice(0,500)}"`, CL_BIG_SYSTEM);
+  const lookC = clScaled(full, 1024);
+  if(area){ const lx = lookC.getContext('2d'); lx.globalAlpha = 0.45; lx.drawImage(clTint(area, '#ff2a2a'), 0, 0, lookC.width, lookC.height); lx.globalAlpha = 1 }
+  const look = lookC.toDataURL('image/jpeg', 0.85).split(',')[1];
+  const ask = `The photographer's request: "${request.replace(/"/g,"'").slice(0,500)}"` + (area ? `\nThe photographer has painted the area to change in translucent red on this copy (the image model gets the clean photo). Only that area will be taken from the edit; everything else stays as shot. Write the prompt about fixing that area so it blends seamlessly with what's around it.` : '');
+  const plan = await clCall(look, ask, CL_BIG_SYSTEM);
   if(!plan || !plan.prompt) throw new Error('Claude couldn’t plan that change');
-  const keep = keepWanted && plan.keep_people !== false;
+  const keep = !area && keepWanted && plan.keep_people !== false;
   show(1);
   const [W, H] = clFitSize(full.width, full.height, 2048);
   const send = clMk(W, H), sx = send.getContext('2d'); sx.imageSmoothingQuality = 'high'; sx.drawImage(full, 0, 0, W, H);
-  const outBlob = await clOpenAIEdit(send.toDataURL('image/jpeg', 0.92), String(plan.prompt).slice(0, 4000), W+'x'+H);
+  let maskUrl = null;
+  if(area){ const mk = clMk(W, H), mx = mk.getContext('2d'); mx.fillStyle = '#000'; mx.fillRect(0, 0, W, H);
+    mx.globalCompositeOperation = 'destination-out'; mx.drawImage(area, 0, 0, W, H); maskUrl = mk.toDataURL('image/png') }   // see-through where it may change
+  const outBlob = await clOpenAIEdit(send.toDataURL('image/jpeg', 0.92), String(plan.prompt).slice(0, 4000), W+'x'+H, maskUrl);
   show(2);
   const res = await createImageBitmap(outBlob);
-  const out = clMk(full.width, full.height), ox = out.getContext('2d'); ox.imageSmoothingQuality = 'high'; ox.drawImage(res, 0, 0, full.width, full.height); res.close();
+  const out = clMk(full.width, full.height), ox = out.getContext('2d'); ox.imageSmoothingQuality = 'high';
+  if(area){
+    // everything as shot, apart from the painted area (softened at its edges) taken from ChatGPT's version
+    ox.drawImage(full, 0, 0);
+    const pc = clMk(full.width, full.height), px = pc.getContext('2d'); px.imageSmoothingQuality = 'high'; px.drawImage(res, 0, 0, full.width, full.height);
+    px.globalCompositeOperation = 'destination-in'; px.filter = `blur(${Math.max(2, Math.round(full.width/500))}px)`; px.drawImage(area, 0, 0, full.width, full.height); px.filter = 'none';
+    ox.drawImage(pc, 0, 0);
+  } else ox.drawImage(res, 0, 0, full.width, full.height);
+  res.close();
   let peopleBack = false;
   if(keep){ try{ await ensureMask(ph) }catch(e){}
     const m = ph.mask;
@@ -3288,10 +3310,52 @@ async function clBigChange(ph, request, keepWanted, show){
   const before = new Set(photos.map(p=>p.id)), autoWas = CL.auto; CL.auto = false;
   try{ await addFiles([ new File([blob], ph.name + '-ai.jpg', { type:'image/jpeg' }) ]) } finally{ CL.auto = autoWas }
   const nph = photos.find(p=>!before.has(p.id)); if(!nph) throw new Error('Couldn’t save the new photo');
-  nph.aiAltered = { from: ph.name, request: request.slice(0,300), prompt: String(plan.prompt).slice(0,1200), summary: String(plan.summary||'').slice(0,240), model: CL.omodel, peopleBack, at: Date.now() };
+  nph.aiAltered = { from: ph.name, request: request.slice(0,300), prompt: String(plan.prompt).slice(0,1200), summary: String(plan.summary||'').slice(0,240), model: CL.omodel, peopleBack, area: !!area, at: Date.now() };
   saveMetaSoon(nph); drawTile(nph);
   return nph;
 }
+
+
+/* ---------- paint the area to change (finger or mouse) ---------- */
+function clTint(mask, colour){ const c = clMk(mask.width, mask.height), x = c.getContext('2d'); x.drawImage(mask, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = colour; x.fillRect(0, 0, c.width, c.height); return c }
+async function clPaintArea(ph, prev){
+  let src = ph.preview ? canvasOf(ph.preview) : null;
+  if(!src){ const b = await decode(ph); src = clScaled(b, 1600); b.close() }
+  return new Promise(done=>{
+    const ov = document.createElement('div'); ov.className = 'clPaint';
+    ov.innerHTML = `<div class="clPaintTop"><b>Paint over what should change</b><span class="note">e.g. the streak of light. Go a little wider than it.</span></div>
+      <div class="clPaintStage"><div class="clPaintBox"></div></div>
+      <div class="clPaintBar"><label class="note">Brush <input type="range" id="clBrush" min="1" max="12" value="4"></label>
+        <button class="btn ghost" id="clPUndo">Undo</button><button class="btn ghost" id="clPClear">Clear</button>
+        <button class="btn ghost" id="clPCancel">Cancel</button><button class="btn cl" id="clPDone">Done</button></div>`;
+    document.body.appendChild(ov);
+    const box = ov.querySelector('.clPaintBox'), img = clMk(src.width, src.height); img.getContext('2d').drawImage(src, 0, 0);
+    const paint = clMk(src.width, src.height), pctx = paint.getContext('2d');
+    if(prev) pctx.drawImage(prev, 0, 0, paint.width, paint.height);
+    img.className = 'clPImg'; paint.className = 'clPMask'; box.append(img, paint);
+    const fit = ()=>{ const st = ov.querySelector('.clPaintStage'), k = Math.min(st.clientWidth/src.width, st.clientHeight/src.height);
+      box.style.width = Math.floor(src.width*k)+'px'; box.style.height = Math.floor(src.height*k)+'px' };
+    fit(); addEventListener('resize', fit);
+    const hist = []; let last = null;
+    const pt = e=>{ const r = paint.getBoundingClientRect(); return [ (e.clientX-r.left)/r.width*paint.width, (e.clientY-r.top)/r.height*paint.height ] };
+    const rad = ()=> +ov.querySelector('#clBrush').value/100*Math.max(paint.width, paint.height)/2;
+    paint.addEventListener('pointerdown', e=>{ e.preventDefault(); paint.setPointerCapture(e.pointerId); hist.push(pctx.getImageData(0,0,paint.width,paint.height)); if(hist.length>20) hist.shift();
+      last = pt(e); pctx.fillStyle = '#ff2a2a'; pctx.beginPath(); pctx.arc(last[0], last[1], rad(), 0, Math.PI*2); pctx.fill() });
+    paint.addEventListener('pointermove', e=>{ if(!last) return; e.preventDefault(); const p = pt(e);
+      pctx.strokeStyle = '#ff2a2a'; pctx.lineWidth = rad()*2; pctx.lineCap = 'round'; pctx.beginPath(); pctx.moveTo(last[0], last[1]); pctx.lineTo(p[0], p[1]); pctx.stroke(); last = p });
+    const up = ()=>{ last = null }; paint.addEventListener('pointerup', up); paint.addEventListener('pointercancel', up);
+    const close = v=>{ removeEventListener('resize', fit); ov.remove(); done(v) };
+    ov.querySelector('#clPUndo').onclick = ()=>{ const h = hist.pop(); if(h) pctx.putImageData(h, 0, 0) };
+    ov.querySelector('#clPClear').onclick = ()=>{ hist.push(pctx.getImageData(0,0,paint.width,paint.height)); pctx.clearRect(0, 0, paint.width, paint.height) };
+    ov.querySelector('#clPCancel').onclick = ()=> close(undefined);
+    ov.querySelector('#clPDone').onclick = ()=>{ const d = pctx.getImageData(0,0,paint.width,paint.height).data; let any = false; for(let i=3;i<d.length;i+=16) if(d[i]){ any = true; break } close(any ? paint : null) };
+  });
+}
+{ const css = document.createElement('style'); css.textContent = `.clPaint{position:fixed;inset:0;z-index:90;background:#000;display:flex;flex-direction:column;color:#fff}
+  .clPaintTop{padding:10px 14px;display:flex;flex-direction:column;gap:2px} .clPaintStage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:6px}
+  .clPaintBox{position:relative;touch-action:none} .clPaintBox canvas{position:absolute;inset:0;width:100%;height:100%} .clPMask{opacity:.45;touch-action:none;cursor:crosshair}
+  .clPaintBar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#111}
+  .clPaintBar input[type=range]{vertical-align:middle;width:110px}`; document.head.appendChild(css) }
 
 </script>
 </body>
