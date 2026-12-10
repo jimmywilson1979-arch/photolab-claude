@@ -3056,7 +3056,11 @@ function clSheet(html){ const sh=document.createElement('div'); sh.className='cl
   .clTip{color:#e8a184}
   #syncPanel{display:none!important}
   .clBtns{display:flex;gap:8px} #clOne{flex:1;justify-content:center} #clBig{flex:0 0 auto} #clOneNote{margin-top:6px}
-  .phone .clBtns{flex-direction:column;gap:6px;flex:0 0 auto} .phone #clBig{padding:7px 10px;font-size:13px}
+  #clMatch{flex:0 0 auto}
+  .phone .clBtns{flex-direction:column;gap:6px;flex:0 0 auto} .phone #clBig,.phone #clMatch{padding:7px 10px;font-size:13px}
+  .clPick{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;max-height:34vh;overflow:auto}
+  .clPick label{position:relative;display:block;border-radius:8px;overflow:hidden;border:2px solid transparent} .clPick label.on{border-color:#d97757}
+  .clPick img{width:100%;aspect-ratio:1;object-fit:cover;display:block} .clPick input{position:absolute;top:4px;left:4px}
   .clChips{display:flex;flex-wrap:wrap;gap:6px} .clChips button{font-size:13px;padding:7px 10px}
   .clSteps{font-size:14px;line-height:1.6} .clSteps .on{color:#e8a184} .clSteps .done{opacity:.6}
   .phone #clBox{flex:0 0 auto;display:flex;gap:10px;align-items:center;margin:8px 10px 0!important}
@@ -3103,12 +3107,13 @@ function clSheet(html){ const sh=document.createElement('div'); sh.className='cl
 
   // editor: ask Claude about this photo
   const box = document.createElement('div'); box.id='clBox'; box.style.margin='4px 0 10px';
-  box.innerHTML = `<div class="clBtns"><button class="btn cl" id="clOne">✦ Ask Claude to edit this photo</button><button class="btn ghost" id="clBig">✦ Big change</button></div><div id="clOneNote" class="note"></div>`;
+  box.innerHTML = `<div class="clBtns"><button class="btn cl" id="clOne">✦ Ask Claude to edit this photo</button><button class="btn ghost" id="clBig">✦ Big change</button><button class="btn ghost" id="clMatch">⇆ Match set</button></div><div id="clOneNote" class="note"></div>`;
   // desktop: under the photo; phone: a slim bar between the photo and the sliders (the photo area is a row there)
   const place = ()=>{ if(isPhone()) $('photoArea').after(box); else $('cmpHint').after(box); clLabel() };
   place(); PHONE_MQ.addEventListener('change', place);
   $('clOneNote').onclick = ()=> $('clOneNote').classList.toggle('open');
   $('clBig').onclick = ()=>{ const ph = photos[sel]; if(ph) clBigSheet(ph) };
+  $('clMatch').onclick = ()=>{ const ph = photos[sel]; if(ph) clMatchSheet(ph) };
   $('clOne').onclick = async ()=>{ const ph = photos[sel]; if(!ph) return; const b=$('clOne');
     if(!CL.key){ toast('Add your Anthropic key in the Claude panel on the main screen'); return }
     b.disabled = true; b.textContent = isPhone() ? 'Looking…' : 'Claude is looking at the photo…';
@@ -3118,7 +3123,8 @@ function clSheet(html){ const sh=document.createElement('div'); sh.className='cl
 })();
 function clLabel(){ const b=$('clOne'); if(!b || b.disabled) return; const ph=photos[sel], again = ph && ph.claude;
   b.textContent = isPhone() ? (again ? '✦ Again' : '✦ Ask Claude') : (again ? '✦ Ask Claude again' : '✦ Ask Claude to edit this photo');
-  const g=$('clBig'); if(g) g.textContent = isPhone() ? '✦ Big change' : '✦ Big change (ChatGPT)' }
+  const g=$('clBig'); if(g) g.textContent = isPhone() ? '✦ Big change' : '✦ Big change (ChatGPT)';
+  const m=$('clMatch'); if(m) m.textContent = isPhone() ? '⇆ Match set' : '⇆ Match the set to this' }
 function clEditorNote(ph){
   const n = $('clOneNote'); if(!n || photos[sel]!==ph) return;
   n.classList.remove('open');
@@ -3356,6 +3362,118 @@ async function clPaintArea(ph, prev){
   .clPaintBox{position:relative;touch-action:none} .clPaintBox canvas{position:absolute;inset:0;width:100%;height:100%} .clPMask{opacity:.45;touch-action:none;cursor:crosshair}
   .clPaintBar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#111}
   .clPaintBar input[type=range]{vertical-align:middle;width:110px}`; document.head.appendChild(css) }
+
+
+/* ---------- Match the set: make other photos look like one you're happy with ---------- */
+// Measures the finished look of the chosen photo (brightness, colour balance, skin tone, colourfulness), copies its
+// style sliders to each other photo, then nudges exposure, warmth, tint, skin warmth and vibrance until each photo
+// measures the same. All on the phone: no AI cost, same result every time.
+function clStats(img, ph){
+  const d = img.data, n = d.length/4, Ls = new Uint16Array(256); let sat = 0, nr=0, nrR=0, nrG=0, nrB=0;
+  for(let i=0;i<d.length;i+=4){ const r=d[i], g=d[i+1], b=d[i+2], mx=Math.max(r,g,b), mn=Math.min(r,g,b), y=(0.2126*r+0.7152*g+0.0722*b)|0;
+    Ls[y]++; sat += mx ? (mx-mn)/mx : 0;
+    if(y>90 && y<240 && mx && (mx-mn)/mx<0.25){ nr++; nrR+=r; nrG+=g; nrB+=b } }
+  let c=0, med=128; for(let v=0; v<256; v++){ c+=Ls[v]; if(c>=n/2){ med=v; break } }
+  const out = { L: med, sat: sat/n };
+  if(nr > n*0.01){ out.rb = (nrB-nrR)/nr; out.gm = (nrG - (nrR+nrB)/2)/nr }
+  const m = ph && ph.mask; if(m && !m.none && m.skin){ let k=0, sr=0, sg=0, sb=0;
+    for(let y=0;y<img.height;y++){ const my = Math.min(m.h-1, (y*m.h/img.height)|0);
+      for(let x=0;x<img.width;x++){ const mx2 = Math.min(m.w-1, (x*m.w/img.width)|0); if(m.skin[my*m.w+mx2] > 150){ const i=(y*img.width+x)*4; k++; sr+=d[i]; sg+=d[i+1]; sb+=d[i+2] } } }
+    if(k > n*0.004){ out.skinRB = sr/Math.max(1,sb); out.skinL = (0.2126*sr+0.7152*sg+0.0722*sb)/k } }
+  return out;
+}
+function clRenderStats(ph, p){ const src = ph.thumb, out = new ImageData(src.width, src.height);
+  const s2 = prep(src, ph, p); render(s2, out, p, auxFor(s2, p, ph)); return clStats(out, ph) }
+const CL_MATCH_RANGE = { exposure:[-2,2], temp:[-100,100], tint:[-100,100], skinWarm:[-100,100], vibrance:[-100,100] };
+function clMatchOne(ph, hero, H, H0, opts){
+  const set = { ...hero.fine };
+  for(const k of Object.keys(set)) if(/^focus/.test(k) || !P.some(q=>q[0]===k)) delete set[k];   // per-photo fixes stay with the photo
+  // corrections belong to each photo's own light, so they start from zero; the look (contrast, colour, clarity, mixer...) is copied
+  for(const k of ['subject','skinLight','exposure','temp','tint','skinWarm']) delete set[k];
+  const mk = ()=> combine(null, CLAUDE_LOOK, set, 0, 0);
+  const own = clRenderStats(ph, combine(null, CLAUDE_LOOK, {}, 0, 0));
+  const people = own.skinL != null && H.skinL != null;
+  // targets
+  const T = {
+    exposure: s => people ? 0.5*s.L + 0.5*s.skinL : s.L,
+    temp: s => s.rb, tint: s => s.gm, skinWarm: s => s.skinRB, vibrance: s => s.sat };
+  // brightness and colour balance: line up with the hero; colourfulness and skin: the same *amount* of change the hero got,
+  // nudged halfway towards the hero's skin, so a shady photo isn't forced to look like a sunny one
+  const goal = {
+    exposure: people ? 0.5*H.L + 0.5*H.skinL : H.L,
+    temp: H.rb != null && own.rb != null ? (opts.colour ? own.rb + 0.6*(H.rb-own.rb) : own.rb) : null,   // 60% of the way: keeps some of each photo's own light
+    tint: H.gm != null && own.gm != null ? (opts.colour ? own.gm + 0.6*(H.gm-own.gm) : own.gm) : null,
+    skinWarm: people && opts.skin && H0.skinRB ? 0.5*(own.skinRB * H.skinRB/H0.skinRB) + 0.5*H.skinRB : null,
+    vibrance: H0.sat ? own.sat * H.sat/H0.sat : null };
+  const hv = k => k==='vibrance' ? (hero.fine.vibrance||0) : 0, span = { exposure:1, temp:25, tint:12, skinWarm:30, vibrance:25 };
+  const step = { exposure:0.15, temp:8, tint:6, skinWarm:10, vibrance:8 };
+  for(let it=0; it<4; it++){
+    for(const k of ['exposure','temp','tint','skinWarm','vibrance']){
+      if(goal[k] == null) continue;
+      const x0 = set[k]||0, f0 = T[k](clRenderStats(ph, mk()));
+      if(f0 == null) continue;
+      const err = goal[k] - f0, tol = { exposure:1.5, temp:1.5, tint:1.2, skinWarm:0.02, vibrance:0.006 }[k];
+      if(Math.abs(err) < tol) continue;
+      set[k] = x0 + step[k]; const f1 = T[k](clRenderStats(ph, mk())); set[k] = x0;
+      const slope = (f1 - f0)/step[k]; if(!slope || !isFinite(slope)) continue;
+      const lo = Math.max(CL_MATCH_RANGE[k][0], hv(k)-span[k]), hi = Math.min(CL_MATCH_RANGE[k][1], hv(k)+span[k]);
+      let nx = x0 + 0.85*err/slope; nx = Math.max(lo, Math.min(hi, nx));
+      set[k] = k==='exposure' ? Math.round(nx*100)/100 : Math.round(nx);
+    }
+  }
+  for(const k in set) if(!set[k]) delete set[k];
+  return set;
+}
+async function clMatchSet(hero, list, opts, prog){
+  try{ await ensureMask(hero) }catch(e){}
+  const H = clRenderStats(hero, params(hero)), H0 = clRenderStats(hero, combine(null, CLAUDE_LOOK, {}, 0, 0));
+  let i = 0;
+  for(const ph of list){
+    prog(i++, list.length, ph);
+    try{ await ensureMask(ph) }catch(e){}
+    const again = ph.claude && ph.claude.status!=='rejected';
+    const was = again ? ph.claude.was : { fine: {...ph.fine}, geo: ph.geo ? {...ph.geo} : null, lookId: ph.lookId || null };
+    const before = again && ph.claude.before ? ph.claude.before : canvasOf(ph.thumb).toDataURL('image/jpeg', 0.8);
+    const set = clMatchOne(ph, hero, H, H0, opts);
+    const guard = clGuard(ph, set);
+    snap(ph); ph.fine = set;
+    ph.claude = { status:'pending', at: Date.now(), model:'match', scene: 'Matched to ' + hero.name,
+      problems: [], summary: 'Matched to ' + hero.name + ': same look, with brightness, colour balance' + (opts.skin ? ', skin tone' : '') + ' and colourfulness lined up.' + (guard.length ? ' (Safety check: ' + guard.join(', ') + '.)' : ''),
+      tip: '', straight: ph.straight || null, cropped: false, was, before };
+    saveMetaSoon(ph); drawTile(ph);
+    await new Promise(r=>setTimeout(r, 0));
+  }
+  prog(list.length, list.length);
+}
+function clMatchSheet(hero){
+  const others = photos.filter(p=>p!==hero);
+  if(!others.length){ toast('Add the rest of the set first'); return }
+  const sh = clSheet(`<b style="font-size:17px">⇆ Match the set to this photo</b>
+    <p class="note" style="margin:0">Get this photo how you like it first. The ones you tick will be given the same look, then brightness, colour balance, skin tone and colour are lined up so the set looks like one shoot. It's free and works on the phone. You review before and after at the end.</p>
+    <div class="row" style="gap:8px"><button class="btn ghost" id="clMAll">Tick all</button><button class="btn ghost" id="clMNone">Untick all</button><span class="note" id="clMCount"></span></div>
+    <div class="clPick">${others.map((p,i)=>`<label class="on"><input type="checkbox" data-i="${i}" checked><img alt=""></label>`).join('')}</div>
+    <label class="note row" style="gap:6px"><input type="checkbox" id="clMSkin" checked> Match skin tones</label>
+    <label class="note row" style="gap:6px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="clMCol" checked><span>Match colour balance (untick for mixed light, e.g. day and evening shots)</span></label>
+    <div id="clMProg" class="note"></div>
+    <div class="row"><button class="btn cl" id="clMGo" style="flex:1;justify-content:center">Match</button><button class="btn ghost" id="clMX" style="flex:1;justify-content:center">Cancel</button></div>`);
+  const $s = q => sh.querySelector(q);
+  sh.querySelectorAll('.clPick img').forEach((im,i)=>{ try{ im.src = canvasOf(others[i].thumb).toDataURL('image/jpeg', 0.6) }catch(e){} });
+  const boxes = [...sh.querySelectorAll('.clPick input')];
+  const count = ()=>{ const n = boxes.filter(b=>b.checked).length; $s('#clMCount').textContent = n + ' of ' + others.length + ' ticked'; boxes.forEach(b=>b.parentElement.classList.toggle('on', b.checked)) };
+  boxes.forEach(b=> b.onchange = count); count();
+  $s('#clMAll').onclick = ()=>{ boxes.forEach(b=>b.checked=true); count() };
+  $s('#clMNone').onclick = ()=>{ boxes.forEach(b=>b.checked=false); count() };
+  $s('#clMX').onclick = ()=> sh.remove();
+  $s('#clMGo').onclick = async ()=>{
+    const list = boxes.filter(b=>b.checked).map(b=>others[+b.dataset.i]); if(!list.length){ toast('Tick at least one photo'); return }
+    $s('#clMGo').disabled = true; $s('#clMX').disabled = true;
+    try{
+      await clMatchSet(hero, list, { skin: $s('#clMSkin').checked, colour: $s('#clMCol').checked },
+        (i, n, ph)=>{ $s('#clMProg').textContent = i<n ? `Matching ${i+1} of ${n}…` : 'Done' });
+      sh.remove(); clOpenReview();
+    }catch(e){ $s('#clMProg').textContent = 'Something went wrong: ' + (e.message||e); $s('#clMGo').disabled = false; $s('#clMX').disabled = false }
+  };
+}
 
 </script>
 </body>
