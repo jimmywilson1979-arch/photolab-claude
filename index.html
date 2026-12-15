@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#121110">
+<meta name="theme-color" content="#0e0f11" media="(prefers-color-scheme: dark)"><meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -131,6 +131,7 @@ body.phone.editing #toast.on{opacity:1}
 .cropSug button{flex:0 0 auto;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:5px;color:var(--text);font:12px var(--sans);display:flex;flex-direction:column;align-items:center;gap:4px}
 .cropSug canvas{display:block;max-height:96px;max-width:130px;border-radius:6px}
 </style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600&family=Cormorant+Garamond:wght@600&display=swap">
 </head>
 <body>
 <header><h1>Photo <em>Lab</em> <span class="clMark">+ Claude</span></h1><small>Tones · light · colour. Never faces.<br><span id="saveLine">Your photos stay saved on this phone.</span></small></header>
@@ -2822,6 +2823,68 @@ $('sceneOn').onchange = () => {
   setTimeout(()=>{ if(!ev && box.style.display==='none'){ box.style.display=''; note.innerHTML='In Chrome, tap the <b>⋮</b> menu, then <b>Add to home screen</b> (or <b>Install app</b>). It then opens full screen from its own icon.' } }, 4000);
 })();
 </script>
+<style id="plcTheme">
+/* ===== Photo Lab + Claude design: Studio (dark) / Atelier (light), follows the phone's setting ===== */
+:root:root:not([data-zz]){--bg:#0e0f11;--panel:#16171a;--panel2:#1f2125;--line:#2b2e33;--text:#eceef1;--muted:#8b9099;--accent:#d9ad6a;--accent2:#e9c88f;--onaccent:#17130c;--ok:#7cc59a;
+ --display:'Inter Tight','Inter',system-ui,sans-serif;--sans:'Inter',system-ui,sans-serif;--serif:'Inter Tight','Inter',sans-serif}
+@media (prefers-color-scheme: light){
+ :root:root:not([data-zz]){--bg:#f6f4ef;--panel:#ffffff;--panel2:#efebe4;--line:#e2ddd3;--text:#17150f;--muted:#787168;--accent:#17150f;--accent2:#a8875a;--onaccent:#f6f4ef;--ok:#2f8a57;
+  --display:'Cormorant Garamond',Georgia,serif;--serif:'Cormorant Garamond',Georgia,serif}
+ header h1{font-size:28px!important;letter-spacing:-.01em!important}
+ .panel h2{font-size:20px!important}
+ input[type=range]::-webkit-slider-thumb{box-shadow:none!important}
+ .tile .st{background:rgba(23,21,15,.55)}
+}
+body{font-size:14px;letter-spacing:-.005em}
+header{align-items:center;padding:16px 16px 4px}
+header h1{font:600 21px/1 var(--display);letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+header h1 em{color:inherit;font-style:normal}
+.clMark{font:600 10px/1 var(--sans)!important;letter-spacing:.1em!important;text-transform:uppercase;color:var(--accent2)!important;border:1px solid var(--accent2);border-radius:99px;padding:5px 8px;vertical-align:0!important}
+header small{font-size:11px;text-align:right}
+@media (max-width:600px){header small{display:none}}
+.label{font:600 10.5px var(--sans);letter-spacing:.14em;color:var(--muted);margin:20px 0 8px}
+.chip{border-radius:8px;padding:8px 12px;font:500 13px var(--sans);background:var(--panel);border-color:var(--line)}
+.chip.on{background:var(--panel2);border-color:var(--accent2);box-shadow:none;color:var(--text)}
+.btn{border-radius:8px;padding:11px 15px;font:600 13.5px var(--sans);letter-spacing:-.005em;background:var(--accent);color:var(--onaccent)}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+.btn.cl{background:var(--accent)!important;border-color:var(--accent)!important;color:var(--onaccent)!important}
+label.btn{display:flex;align-items:center;justify-content:center;gap:8px}
+.panel{border-radius:12px;background:var(--panel);border-color:var(--line)}
+.panel h2{font:600 16px var(--display);letter-spacing:-.01em}
+details summary{font:600 13.5px var(--sans)}
+details summary::before{content:'';display:inline-block;width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);margin:0 10px 2px 2px}
+details[open] summary::before{content:'';transform:rotate(45deg)}
+#claudePanel{border-color:var(--line)!important} #claudePanel summary{color:var(--text)!important}
+.clTip,.clSteps .on{color:var(--accent2)!important} .clPick label.on{border-color:var(--accent2)!important}
+.drop{border:1px dashed var(--line);border-radius:12px;padding:20px 16px;background:var(--panel);font-size:13px}
+.grid{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:3px;border-radius:12px;overflow:hidden}
+.tile{border-radius:0;border:0}
+.tile.sel{outline:2px solid var(--accent2)}
+.tile .st{font:500 10px var(--sans);background:rgba(0,0,0,.45);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);left:5px;bottom:5px;padding:2px 6px;letter-spacing:.02em}
+.slider{grid-template-columns:92px 1fr 42px;margin:9px 0}
+.slider label{font-size:12.5px;color:var(--text);opacity:.82}
+.slider output{font:500 12px var(--sans);font-variant-numeric:tabular-nums;color:var(--muted)}
+input[type=range]{-webkit-appearance:none;appearance:none;height:22px;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--line);border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--text);margin-top:-7px;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+input[type=range]::-moz-range-track{height:2px;background:var(--line)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:var(--text)}
+#tabs{gap:2px!important;padding:6px 8px calc(6px + env(safe-area-inset-bottom))!important;background:var(--panel)!important}
+#tabs button{border:0!important;background:transparent!important;box-shadow:none!important;color:var(--muted)!important;font:500 12.5px var(--sans)!important;padding:10px 12px!important;border-radius:8px!important}
+#tabs button.on{color:var(--text)!important;background:var(--panel2)!important}
+#tabs button.chg::after{background:var(--accent2)!important;top:6px!important;right:5px!important;width:5px!important;height:5px!important}
+body.phone #splitBtn.on{border-color:var(--accent2);color:var(--accent2)}
+.compare{border-radius:6px}
+.bar{background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.phone #clBox{flex-direction:column;align-items:stretch!important;gap:6px}
+.phone .clBtns{display:flex;flex-direction:row!important;gap:6px!important}
+.phone #clOne{flex:1!important;padding:9px 12px!important}
+.phone #clBig,.phone #clMatch{padding:9px 10px!important;font-size:12.5px!important}
+.phone #clOneNote{font-size:12px!important;-webkit-line-clamp:1!important}
+.phone #clOneNote.open{-webkit-line-clamp:unset!important}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent2)}
+
+</style>
 <script>
 /* ===== Photo Lab + Claude (Dec 2026) =====
    Claude looks at each photo (a 1024 px copy plus measurements made here on the phone) and returns the edit as
@@ -3474,6 +3537,12 @@ function clMatchSheet(hero){
     }catch(e){ $s('#clMProg').textContent = 'Something went wrong: ' + (e.message||e); $s('#clMGo').disabled = false; $s('#clMX').disabled = false }
   };
 }
+
+/* ---------- design: keep the theme last so it wins, and refit the photo when the layout around it changes ---------- */
+(function clTheme(){
+  const t = document.getElementById('plcTheme'); if(t) document.head.appendChild(t);
+  try{ const ro = new ResizeObserver(()=>{ if(sel>=0) fitCompare() }); ro.observe($('photoArea')) }catch(e){}
+})();
 
 </script>
 </body>
