@@ -2883,6 +2883,15 @@ body.phone #splitBtn.on{border-color:var(--accent2);color:var(--accent2)}
 .phone #clOneNote{font-size:12px!important;-webkit-line-clamp:1!important}
 .phone #clOneNote.open{-webkit-line-clamp:unset!important}
 input[type=checkbox],input[type=radio]{accent-color:var(--accent2)}
+/* tablet / laptop editor: the photo stays put, the tools scroll on their own */
+@media (min-width:820px){
+ body.editing:not(.phone) header,body.editing:not(.phone) .bar,body.editing:not(.phone) #installBox{display:none!important}
+ body.editing:not(.phone) main{padding-bottom:12px}
+ body.editing:not(.phone) #editor.on .two{align-items:start}
+ body.editing:not(.phone) #editor.on #photoArea{position:sticky;top:12px}
+ body.editing:not(.phone) #editor.on .compare{margin-inline:auto}
+ body.editing:not(.phone) #editor.on #toolPanel{position:sticky;top:12px;max-height:calc(100vh - var(--edTop,80px) - 14px);max-height:calc(100dvh - var(--edTop,80px) - 14px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+}
 
 </style>
 <script>
@@ -3541,6 +3550,19 @@ function clMatchSheet(hero){
 /* ---------- design: keep the theme last so it wins, and refit the photo when the layout around it changes ---------- */
 (function clTheme(){
   const t = document.getElementById('plcTheme'); if(t) document.head.appendChild(t);
+  // bigger screens: size the photo so it, its buttons and Claude's note all fit the window height
+  const fitPhone = fitCompare;
+  fitCompare = function(){
+    if(isPhone()) return fitPhone();
+    const cmp=$('compare'), A=$('cmpAfter'), area=$('photoArea');
+    if(sel<0 || !A.width || innerWidth<820){ cmp.style.width=''; return }
+    const top = area.getBoundingClientRect().top + scrollY;
+    document.body.style.setProperty('--edTop', Math.round(top)+'px');
+    const rest = area.offsetHeight - cmp.offsetHeight;
+    const avail = Math.max(260, innerHeight - top - 14 - rest);
+    const w = Math.floor(Math.min(area.clientWidth, avail*A.width/A.height));
+    if(cmp.style.width !== w+'px') cmp.style.width = w+'px';
+  };
   try{ const ro = new ResizeObserver(()=>{ if(sel>=0) fitCompare() }); ro.observe($('photoArea')) }catch(e){}
 })();
 
