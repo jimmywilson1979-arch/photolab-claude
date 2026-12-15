@@ -714,7 +714,7 @@ function blobOf(img, q=0.85){ const c=document.createElement('canvas'); c.width=
 async function saveMeta(ph){
   if(!Sync.quiet) Sync.changed(ph);
   if(!saveOK) return;
-  try{ await DB.put('meta', {id:ph.id, name:ph.name, w:ph.w, h:ph.h, order:ph.order, auto:ph.auto, fine:ph.fine, ai:ph.ai||null, mask:ph.mask||null, depth:ph.depth||null, mode:ph.mode||null, lookId:ph.lookId||null, geo:ph.geo||null, heal:ph.heal||null, rays:ph.rays||null, moon:ph.moon||null, boost:ph.boost||null, sync:ph.sync||null, claude:ph.claude||null, straight:ph.straight||null, aiAltered:ph.aiAltered||null, thumbBlob: ph.thumbBlob || (ph.thumbBlob = await blobOf(ph.thumb))}) }
+  try{ await DB.put('meta', {id:ph.id, name:ph.name, w:ph.w, h:ph.h, order:ph.order, auto:ph.auto, fine:ph.fine, ai:ph.ai||null, mask:ph.mask||null, depth:ph.depth||null, mode:ph.mode||null, lookId:ph.lookId||null, geo:ph.geo||null, heal:ph.heal||null, rays:ph.rays||null, moon:ph.moon||null, boost:ph.boost||null, sync:ph.sync||null, claude:ph.claude||null, straight:ph.straight||null, aiAltered:ph.aiAltered||null, folder:ph.folder||null, thumbBlob: ph.thumbBlob || (ph.thumbBlob = await blobOf(ph.thumb))}) }
   catch(e){ saveOK=false; toast('Couldn’t save to this phone — storage may be full') }
 }
 const metaTimers = {};
@@ -729,7 +729,7 @@ async function restore(){
     for(const m of metas){
       try{
         const tb = await createImageBitmap(m.thumbBlob); const thumb = scaled(tb, THUMB); tb.close();
-        const ph = {id:m.id, name:m.name, w:m.w, h:m.h, order:m.order, auto:m.auto, fine:m.fine||{}, ai:m.ai||undefined, mask:m.mask||undefined, depth:m.depth||undefined, mode:m.mode||undefined, lookId:m.lookId||undefined, geo:m.geo||undefined, heal:m.heal||undefined, rays:m.rays||undefined, moon:m.moon||undefined, boost:m.boost||undefined, sync:m.sync||undefined, claude:m.claude||undefined, straight:m.straight||undefined, aiAltered:m.aiAltered||undefined, thumb, thumbBlob:m.thumbBlob};
+        const ph = {id:m.id, name:m.name, w:m.w, h:m.h, order:m.order, auto:m.auto, fine:m.fine||{}, ai:m.ai||undefined, mask:m.mask||undefined, depth:m.depth||undefined, mode:m.mode||undefined, lookId:m.lookId||undefined, geo:m.geo||undefined, heal:m.heal||undefined, rays:m.rays||undefined, moon:m.moon||undefined, boost:m.boost||undefined, sync:m.sync||undefined, claude:m.claude||undefined, straight:m.straight||undefined, aiAltered:m.aiAltered||undefined, folder:m.folder||null, thumb, thumbBlob:m.thumbBlob};
         photos.push(ph); addTile(ph); Sync.base(ph);
       }catch(e){ /* skip a damaged entry */ }
       await new Promise(r=>setTimeout(r,0));
@@ -3168,7 +3168,7 @@ function clSheet(html){ const sh=document.createElement('div'); sh.className='cl
   $('clKey').onchange = ()=>{ CL.key = $('clKey').value.trim(); store.set('cl_key', CL.key); badge() };
   $('clModel').onchange = ()=>{ CL.model = $('clModel').value; store.set('cl_model', CL.model) };
   $('clAuto').onchange = ()=>{ CL.auto = $('clAuto').checked; store.set('cl_auto', CL.auto); badge() };
-  $('clAll').onclick = ()=>{ const list = photos.filter(p=>!p.claude || p.claude.status==='rejected'); if(!list.length){ toast(photos.length ? 'Claude has already edited every photo — open one to ask again' : 'Add some photos first'); return } clEditMany(list) };
+  $('clAll').onclick = ()=>{ const list = photos.filter(p=>clInView(p) && (!p.claude || p.claude.status==='rejected')); if(!list.length){ toast(photos.length ? 'Claude has already edited every photo — open one to ask again' : 'Add some photos first'); return } clEditMany(list) };
   $('clRevBtn').onclick = ()=> clOpenReview(true);
 
   // home: take a photo
@@ -3518,7 +3518,7 @@ async function clMatchSet(hero, list, opts, prog){
   prog(list.length, list.length);
 }
 function clMatchSheet(hero){
-  const others = photos.filter(p=>p!==hero);
+  const others = photos.filter(p=>p!==hero && (p.folder||null)===(hero.folder||null));
   if(!others.length){ toast('Add the rest of the set first'); return }
   const sh = clSheet(`<b style="font-size:17px">⇆ Match the set to this photo</b>
     <p class="note" style="margin:0">Get this photo how you like it first. The ones you tick will be given the same look, then brightness, colour balance, skin tone and colour are lined up so the set looks like one shoot. It's free and works on the phone. You review before and after at the end.</p>
@@ -3591,15 +3591,16 @@ function clMatchSheet(hero){
   const bShare = mk('pkShare','','Share','pkOnly');
   const bDl = mk('pkDl','ghost','Download','pkOnly');
   const bAll = mk('pkAll','ghost','Select all','pkOnly');
+  const bMove = mk('pkMove','ghost','Move to…','pkOnly');
   const bCancel = mk('pkCancel','ghost','Cancel','pkOnly');
-  clr.after(bSel, bShare, bDl, bAll, bCancel);
+  clr.after(bSel, bShare, bDl, bMove, bAll, bCancel);
 
   function label(){
     if(!picking) return;
     const n = picked.size;
     $('barTxt').textContent = n ? `${n} selected` : 'Tap photos to select them';
-    bShare.disabled = bDl.disabled = !n;
-    bAll.textContent = n === photos.length ? 'Select none' : 'Select all';
+    bShare.disabled = bDl.disabled = bMove.disabled = !n;
+    bAll.textContent = n && n === photos.filter(clInView).length ? 'Select none' : 'Select all';
     if(readyKey !== [...picked].join()) { ready = null; bShare.textContent = n ? `Share ${n}` : 'Share' }
   }
   function paint(){ document.querySelectorAll('#grid .tile').forEach(t=>{
@@ -3611,7 +3612,8 @@ function clMatchSheet(hero){
 
   bSel.onclick = () => start();
   bCancel.onclick = stop;
-  bAll.onclick = () => { if(picked.size === photos.length) picked.clear(); else photos.forEach(p=>picked.add(p.id)); paint(); label() };
+  bAll.onclick = () => { const v = photos.filter(clInView); if(picked.size && picked.size === v.length) picked.clear(); else { picked.clear(); v.forEach(p=>picked.add(p.id)) } paint(); label() };
+  bMove.onclick = () => { const list = chosen(); if(list.length) clMoveSheet(list, stop) };
 
   // tap = select while picking; press and hold a photo = start picking
   const grid = $('grid'); let holdT = null, held = false, sx = 0, sy = 0;
@@ -3667,6 +3669,7 @@ function clMatchSheet(hero){
     toast('Ready: tap Send to choose WhatsApp or another app');
   };
 
+  window.clPick = { render: l=>render(l), zipSave: f=>zipSave(f), stop: ()=>stop(), picking: ()=>picking, refresh: ()=>{ paint(); label() } };
   async function zipSave(files){
     if(files.length === 1){ save(files[0], files[0].name); return }
     const zip = new JSZip(); files.forEach(f=>zip.file(f.name, f));
@@ -3679,6 +3682,170 @@ function clMatchSheet(hero){
     const files = (ready && readyKey === list.map(p=>p.id).join()) ? ready : await render(list);
     await zipSave(files); toast(files.length===1 ? 'Downloaded' : `Downloaded ${files.length} photos as a ZIP`); stop();
   };
+})();
+
+/* ---------- folders on the All photos page (Wedding, Party, To edit…) ---------- */
+let clFolders = (store.get('pl_folders') || []).filter(f=>f && f.id && f.name);
+let clCurFolder = store.get('pl_curFolder') || null;
+function clInView(p){ return (p.folder||null) === (clCurFolder||null) }
+function clFolderName(id){ const f = clFolders.find(f=>f.id===id); return f ? f.name : '' }
+function clSaveFolders(){ store.set('pl_folders', clFolders); store.set('pl_curFolder', clCurFolder) }
+function clNewFolder(name){ const f = {id:'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), name:String(name).trim().slice(0,40) || 'New folder'}; clFolders.push(f); clSaveFolders(); return f }
+const CL_FOLDER_IDEAS = ['Wedding','Party','Holiday','Family','Need to edit','Edited','To print'];
+
+function clNameSheet(title, start, done){
+  const sh = clSheet(`<b style="font-size:17px">${clEsc(title)}</b>
+    <input id="clFName" class="clIn" maxlength="40" placeholder="Folder name" value="${clEsc(start||'')}" enterkeyhint="done">
+    <div class="clChips">${CL_FOLDER_IDEAS.map(n=>`<button class="btn ghost" data-n="${clEsc(n)}">${clEsc(n)}</button>`).join('')}</div>
+    <div class="row"><button class="btn" id="clFOk" style="flex:1;justify-content:center">Save</button><button class="btn ghost" id="clFX" style="flex:1;justify-content:center">Cancel</button></div>`);
+  const inp = sh.querySelector('#clFName'), close = ()=>sh.remove();
+  sh.addEventListener('click', e=>{ if(e.target===sh) close() });
+  sh.querySelectorAll('.clChips button').forEach(b=>b.onclick=()=>{ inp.value=b.dataset.n; inp.focus() });
+  const ok = ()=>{ const v = inp.value.trim(); if(!v){ inp.focus(); return } close(); done(v) };
+  sh.querySelector('#clFOk').onclick = ok; inp.onkeydown = e=>{ if(e.key==='Enter') ok() };
+  sh.querySelector('#clFX').onclick = close;
+  setTimeout(()=>inp.focus(), 50);
+}
+
+function clMoveTo(list, folderId){
+  list.forEach(ph=>{ ph.folder = folderId || null; saveMeta(ph) });
+  const where = folderId ? clFolderName(folderId) : 'the main screen';
+  toast(`Moved ${list.length} photo${list.length===1?'':'s'} to ${where}`);
+  clFolderView();
+}
+function clMoveSheet(list, after){
+  const cur = list.every(p=>(p.folder||null)===(list[0].folder||null)) ? (list[0].folder||null) : undefined;
+  const opts = [{id:null, name:'Main screen (no folder)'}, ...clFolders].filter(f=>f.id!==cur);
+  const sh = clSheet(`<b style="font-size:17px">Move ${list.length} photo${list.length===1?'':'s'} to…</b>
+    <div style="display:flex;flex-direction:column;gap:6px">${opts.map((f,i)=>`<button class="btn ghost" data-i="${i}" style="justify-content:flex-start">${f.id?'▢ ':'⌂ '}${clEsc(f.name)}</button>`).join('')}</div>
+    <div class="row"><button class="btn" id="clMvNew" style="flex:1;justify-content:center">+ New folder</button><button class="btn ghost" id="clMvX" style="flex:1;justify-content:center">Cancel</button></div>`);
+  const close = ()=>sh.remove();
+  sh.addEventListener('click', e=>{ if(e.target===sh) close() });
+  sh.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ close(); clMoveTo(list, opts[+b.dataset.i].id); after && after() });
+  sh.querySelector('#clMvNew').onclick = ()=>{ close(); clNameSheet('New folder', '', name=>{ const f = clNewFolder(name); clMoveTo(list, f.id); after && after() }) };
+  sh.querySelector('#clMvX').onclick = close;
+}
+
+function clCover(canvas, ph){
+  const t = ph && document.querySelector(`.tile[data-id="${ph.id}"] canvas`), x = canvas.getContext('2d');
+  const W = canvas.width = 240, H = canvas.height = 240;
+  x.fillStyle = getComputedStyle(document.body).getPropertyValue('--panel2') || '#222'; x.fillRect(0,0,W,H);
+  if(!t || !t.width) return;
+  const k = Math.max(W/t.width, H/t.height), w = t.width*k, h = t.height*k;
+  x.drawImage(t, (W-w)/2, (H-h)/2, w, h);
+}
+
+function clFolderView(){
+  const box = $('clFolderBox'); if(!box) return;
+  if(clCurFolder && !clFolders.some(f=>f.id===clCurFolder)) clCurFolder = null;
+  // photos in a folder that isn't listed (storage cleared) get a folder back
+  photos.forEach(p=>{ if(p.folder && !clFolders.some(f=>f.id===p.folder)) clFolders.push({id:p.folder, name:'Folder '+(clFolders.length+1)}) });
+  clSaveFolders();
+  document.querySelectorAll('#grid .tile').forEach(t=>{ const ph = photos.find(p=>p.id===t.dataset.id); t.style.display = ph && !clInView(ph) ? 'none' : '' });
+  const dropB = $('drop').querySelector('b');
+  if(clCurFolder){
+    const f = clFolders.find(f=>f.id===clCurFolder), n = photos.filter(clInView).length;
+    box.innerHTML = `<div class="clFHead"><button class="btn ghost" id="clFBack">← All photos</button></div>
+      <div class="clFHead" style="margin-top:12px;flex-wrap:nowrap"><div class="clFTitle"><b>${clEsc(f.name)}</b><span class="note">${n} photo${n===1?'':'s'}</span></div>
+      <button class="btn ghost" id="clFRen">Rename</button><button class="btn ghost" id="clFDel">Delete</button></div>`;
+    $('clFBack').onclick = ()=>clOpenFolder(null);
+    $('clFRen').onclick = ()=>clNameSheet('Rename folder', f.name, v=>{ f.name = v.slice(0,40); clSaveFolders(); clFolderView() });
+    $('clFDel').onclick = ()=>clDeleteSheet(f);
+    if(dropB) dropB.textContent = 'Tap to add photos to ' + f.name;
+  } else {
+    const loose = photos.filter(p=>!p.folder).length;
+    box.innerHTML = `<div class="clFRow"><span class="label" style="margin:0">Folders</span><button class="btn ghost" id="clFAdd">+ New folder</button></div>` +
+      (clFolders.length ? `<div class="clFGrid">${clFolders.map(f=>{ const n = photos.filter(p=>p.folder===f.id).length; return `<button class="clFCard" data-id="${f.id}"><canvas></canvas><span class="clFName">${clEsc(f.name)}</span><span class="note">${n} photo${n===1?'':'s'}</span></button>` }).join('')}</div>` :
+        `<p class="note" style="margin:6px 0 0">Make folders like Wedding, Holiday or Need to edit, then select photos and tap Move to….</p>`) +
+      '';
+    $('clFAdd').onclick = ()=>clNameSheet('New folder', '', name=>{ clNewFolder(name); clFolderView() });
+    box.querySelectorAll('.clFCard').forEach(c=>{ c.onclick = ()=>clOpenFolder(c.dataset.id); clCover(c.querySelector('canvas'), photos.find(p=>p.folder===c.dataset.id)) });
+    if(dropB) dropB.textContent = 'Tap to add photos';
+  }
+  const ll = $('clLooseLabel');
+  if(ll){ const loose = photos.filter(p=>!p.folder).length;
+    ll.style.display = clCurFolder || !loose ? 'none' : '';
+    ll.textContent = clFolders.length ? `Not in a folder · ${loose}` : 'Photos' }
+  try{ window.clPick && clPick.refresh() }catch(e){}
+  clBarText();
+}
+function clOpenFolder(id){ if(window.clPick && clPick.picking()) clPick.stop(); clCurFolder = id || null; clSaveFolders(); clFolderView(); $('clFolderBox').scrollIntoView({block:'start', behavior:'smooth'}) }
+function clDeleteSheet(f){
+  const list = photos.filter(p=>p.folder===f.id);
+  const sh = clSheet(`<b style="font-size:17px">Delete “${clEsc(f.name)}”?</b>
+    <button class="btn" id="clDKeep" style="justify-content:center">Delete folder, keep the ${list.length} photo${list.length===1?'':'s'}</button>
+    <p class="note" style="margin:0">The photos go back to the main screen with their edits.</p>
+    ${list.length ? `<button class="btn ghost" id="clDAll" style="justify-content:center">Delete folder and its ${list.length} photo${list.length===1?'':'s'}</button>` : ''}
+    <button class="btn ghost" id="clDX" style="justify-content:center">Cancel</button>`);
+  const close = ()=>sh.remove(), gone = ()=>{ clFolders = clFolders.filter(x=>x.id!==f.id); clCurFolder = null; clSaveFolders(); clFolderView() };
+  sh.addEventListener('click', e=>{ if(e.target===sh) close() });
+  sh.querySelector('#clDX').onclick = close;
+  sh.querySelector('#clDKeep').onclick = ()=>{ close(); list.forEach(p=>{ p.folder = null; saveMeta(p) }); gone(); toast(`Folder deleted, ${list.length} photo${list.length===1?'':'s'} kept`) };
+  const all = sh.querySelector('#clDAll');
+  if(all) all.onclick = async ()=>{ if(all.dataset.arm!=='1'){ all.dataset.arm='1'; all.textContent='Tap again to delete the photos too'; return }
+    close(); for(const p of list) await removePhoto(p); gone(); toast(`Folder and ${list.length} photo${list.length===1?'':'s'} deleted`) };
+}
+function clBarText(){
+  if((window.clPick && clPick.picking()) || modeBusy) return;
+  if(!clFolders.length){ $('barTxt').textContent = photos.length+' photo'+(photos.length===1?'':'s')+' · '+look().name; return }
+  const n = photos.filter(clInView).length;
+  $('barTxt').textContent = clCurFolder ? `${clFolderName(clCurFolder)} · ${n} photo${n===1?'':'s'}` : `${n} on this screen · ${photos.length - n} in folders`;
+}
+
+(function clFoldersUI(){
+  const css = document.createElement('style');
+  css.textContent = `
+  #clFolderBox{margin:20px 0 14px} #clLooseLabel{margin:16px 0 0}
+  .clFRow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .clFRow .btn{padding:8px 12px;font-size:13px}
+  .clFGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:10px}
+  .clFCard{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0}
+  .clFCard canvas{width:100%;aspect-ratio:1;border-radius:10px;display:block;background:var(--panel2);box-shadow:4px -4px 0 -1px var(--panel),4px -4px 0 0 var(--line)}
+  .clFCard:focus-visible canvas{outline:2px solid var(--accent2);outline-offset:2px}
+  .clFName{font:600 13.5px var(--sans);color:var(--text);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .clFCard .note{font-size:11.5px}
+  .clFHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .clFHead .btn{padding:8px 12px;font-size:13px}
+  .clFTitle{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .clFTitle b{font:600 22px var(--display);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .clFHead #clFBack{order:-1}`;
+  document.head.appendChild(css);
+  const box = document.createElement('div'); box.id = 'clFolderBox';
+  const lab = [...document.querySelectorAll('#home .label')].find(l=>/photos/i.test(l.textContent));
+  if(lab) lab.style.display = 'none';
+  const cam = $('drop').previousElementSibling && $('drop').previousElementSibling.matches('label.btn') ? $('drop').previousElementSibling : $('drop');
+  cam.before(box);
+  const ll = document.createElement('div'); ll.className = 'label'; ll.id = 'clLooseLabel'; $('grid').before(ll);
+
+  // new photos land in the folder you're looking at (restored photos already carry their folder, or null)
+  const at = addTile; addTile = function(ph){ if(ph.folder === undefined) ph.folder = clCurFolder || null; const r = at.apply(this, arguments); const t = document.querySelector(`.tile[data-id="${ph.id}"]`); if(t && !clInView(ph)) t.style.display = 'none'; return r };
+  const ub = updateBar; updateBar = function(){ const r = ub.apply(this, arguments); clFolderView(); return r };
+  // covers follow the edited thumbnails
+  const dt = drawTile; drawTile = function(ph){ const r = dt.apply(this, arguments); if(ph && ph.folder && !clCurFolder){ clearTimeout(clFolderView.t); clFolderView.t = setTimeout(clFolderView, 250) } return r };
+
+  // editor arrows stay inside the folder
+  const step = d => { for(let i = sel + d; i >= 0 && i < photos.length; i += d) if(clInView(photos[i])) return openEditor(i) };
+  $('prev').onclick = ()=>step(-1); $('next').onclick = ()=>step(1);
+
+  // Download all / Clear act on what's on screen once folders are in use
+  const dlOrig = $('dlAll').onclick, clrOrig = $('clearAll').onclick;
+  $('dlAll').onclick = async function(e){
+    if(!clFolders.length) return dlOrig.call(this, e);
+    const list = photos.filter(clInView); if(!list.length){ toast(clCurFolder ? 'This folder is empty' : 'Open a folder to download it'); return }
+    const b = $('dlAll'); b.disabled = true;
+    try{ const files = await clPick.render(list); await clPick.zipSave(files); toast(`Downloaded ${files.length} photo${files.length===1?'':'s'}`) }
+    finally{ b.disabled = false; updateBar() }
+  };
+  $('clearAll').onclick = async function(e){
+    if(!clFolders.length) return clrOrig.call(this, e);
+    const b = $('clearAll'), list = photos.filter(clInView);
+    if(!list.length){ toast(clCurFolder ? 'This folder is already empty' : 'Nothing here to clear — folders are kept'); return }
+    if(b.dataset.arm!=='1'){ b.dataset.arm='1'; b.textContent = `Clear ${list.length}?`; setTimeout(()=>{ b.dataset.arm=''; b.textContent='Clear' },5000); return }
+    b.dataset.arm=''; b.textContent='Clear';
+    for(const p of list) await removePhoto(p);
+    toast(clCurFolder ? `Cleared ${list.length} photo${list.length===1?'':'s'} from ${clFolderName(clCurFolder)}` : `Cleared the ${list.length} photo${list.length===1?'':'s'} not in a folder. Folders kept.`);
+  };
+  clFolderView();
 })();
 
 </script>
