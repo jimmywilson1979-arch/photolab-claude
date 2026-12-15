@@ -3566,6 +3566,121 @@ function clMatchSheet(hero){
   try{ const ro = new ResizeObserver(()=>{ if(sel>=0) fitCompare() }); ro.observe($('photoArea')) }catch(e){}
 })();
 
+/* ---------- pick several photos on the All photos page, then share them (WhatsApp etc.) or download them ---------- */
+(function clMultiSelect(){
+  const css = document.createElement('style');
+  css.textContent = `
+  .tile .pk{position:absolute;top:7px;right:7px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.28);box-shadow:0 1px 4px rgba(0,0,0,.4);display:none;align-items:center;justify-content:center}
+  body.picking .tile .pk{display:flex}
+  .tile.pick .pk{background:var(--accent2);border-color:var(--accent2)}
+  .tile.pick .pk::after{content:'';width:9px;height:5px;border-left:2.5px solid #111;border-bottom:2.5px solid #111;transform:rotate(-45deg) translate(1px,-1px)}
+  body.picking .tile canvas{transition:transform .12s} body.picking .tile.pick canvas{transform:scale(.9);border-radius:6px}
+  body.picking .tile.pick{background:var(--panel2)}
+  .bar .pkOnly{display:none} body.picking .bar .pkOnly{display:inline-flex} body.picking .bar .pkHide{display:none}`;
+  document.head.appendChild(css);
+
+  const picked = new Set(); let picking = false, ready = null, readyKey = '';
+  const shareOK = files => { try{ return !!(navigator.canShare && navigator.canShare({files})) }catch(e){ return false } };
+  const nameOf = ph => ph.name+'-'+lookFor(ph).id+'.jpg';
+
+  // bar buttons
+  const inBar = document.querySelector('#bar .in'), dl = $('dlAll'), clr = $('clearAll');
+  dl.classList.add('pkHide'); clr.classList.add('pkHide');
+  const mk = (id, cls, txt, extra) => { const b=document.createElement('button'); b.id=id; b.className='btn '+cls; b.textContent=txt; if(extra) b.classList.add(extra); return b };
+  const bSel = mk('pkStart','ghost','Select','pkHide');
+  const bShare = mk('pkShare','','Share','pkOnly');
+  const bDl = mk('pkDl','ghost','Download','pkOnly');
+  const bAll = mk('pkAll','ghost','Select all','pkOnly');
+  const bCancel = mk('pkCancel','ghost','Cancel','pkOnly');
+  clr.after(bSel, bShare, bDl, bAll, bCancel);
+
+  function label(){
+    if(!picking) return;
+    const n = picked.size;
+    $('barTxt').textContent = n ? `${n} selected` : 'Tap photos to select them';
+    bShare.disabled = bDl.disabled = !n;
+    bAll.textContent = n === photos.length ? 'Select none' : 'Select all';
+    if(readyKey !== [...picked].join()) { ready = null; bShare.textContent = n ? `Share ${n}` : 'Share' }
+  }
+  function paint(){ document.querySelectorAll('#grid .tile').forEach(t=>{
+    if(!t.querySelector('.pk')){ const s=document.createElement('span'); s.className='pk'; s.setAttribute('aria-hidden','true'); t.appendChild(s) }
+    t.classList.toggle('pick', picked.has(t.dataset.id)) }) }
+  function start(id){ picking = true; document.body.classList.add('picking'); if(id) picked.add(id); paint(); label() }
+  function stop(){ picking = false; picked.clear(); ready = null; readyKey = ''; document.body.classList.remove('picking'); paint(); updateBar() }
+  function toggle(id){ picked.has(id) ? picked.delete(id) : picked.add(id); paint(); label() }
+
+  bSel.onclick = () => start();
+  bCancel.onclick = stop;
+  bAll.onclick = () => { if(picked.size === photos.length) picked.clear(); else photos.forEach(p=>picked.add(p.id)); paint(); label() };
+
+  // tap = select while picking; press and hold a photo = start picking
+  const grid = $('grid'); let holdT = null, held = false, sx = 0, sy = 0;
+  grid.addEventListener('click', e=>{
+    const t = e.target.closest('.tile'); if(!t) return;
+    if(held){ held = false; e.stopPropagation(); e.preventDefault(); return }
+    if(picking){ e.stopPropagation(); e.preventDefault(); toggle(t.dataset.id) }
+  }, true);
+  grid.addEventListener('pointerdown', e=>{
+    const t = e.target.closest('.tile'); if(!t || picking) return;
+    held = false; sx = e.clientX; sy = e.clientY; clearTimeout(holdT);
+    holdT = setTimeout(()=>{ held = true; start(t.dataset.id); try{ navigator.vibrate && navigator.vibrate(15) }catch(_){} }, 480);
+  });
+  const cancelHold = e => { if(holdT && (!e || e.type!=='pointermove' || Math.hypot(e.clientX-sx, e.clientY-sy) > 10)){ clearTimeout(holdT); holdT = null } };
+  ['pointerup','pointercancel','pointerleave','pointermove'].forEach(ev=>grid.addEventListener(ev, cancelHold));
+  grid.addEventListener('contextmenu', e=>{ if(e.target.closest('.tile')) e.preventDefault() });
+
+  // keep things tidy when photos change or the editor opens
+  const upd = updateBar; updateBar = function(){ upd.apply(this, arguments);
+    for(const id of [...picked]) if(!photos.some(p=>p.id===id)) picked.delete(id);
+    paint(); label() };
+  const oe = openEditor; openEditor = function(){ if(picking) stop(); return oe.apply(this, arguments) };
+
+  async function render(list){
+    const out = [];
+    for(let i=0;i<list.length;i++){
+      $('barTxt').textContent = `Preparing ${i+1} of ${list.length} at full size…`; $('barProg').style.width = (i/list.length*100)+'%';
+      try{ out.push(new File([await renderFull(list[i])], nameOf(list[i]), {type:'image/jpeg'})) }catch(e){}
+      if(sel<0) delete list[i].blob; await new Promise(r=>setTimeout(r,0));
+    }
+    $('barProg').style.width='100%'; setTimeout(()=>$('barProg').style.width='0',800);
+    return out;
+  }
+  const chosen = () => photos.filter(p=>picked.has(p.id));
+
+  // Share: phones need a fresh tap to open the share sheet, so the first tap prepares the photos, the second shares them
+  bShare.onclick = async () => {
+    const list = chosen(); if(!list.length) return;
+    const key = list.map(p=>p.id).join();
+    if(ready && readyKey === key){
+      try{ await navigator.share({files: ready, title: ready.length+' photos'}); toast('Shared'); stop() }
+      catch(e){ if(e && e.name==='AbortError') return; toast('Couldn’t share from here, so they’ve been downloaded instead'); await zipSave(ready); stop() }
+      return;
+    }
+    bShare.disabled = bDl.disabled = true; bShare.textContent = 'Preparing…';
+    const files = await render(list);
+    bShare.disabled = bDl.disabled = false;
+    if(!files.length){ toast('Couldn’t prepare those photos'); label(); return }
+    if(!shareOK(files)){ toast('This browser can’t share several photos, so they’ve been downloaded'); await zipSave(files); stop(); return }
+    ready = files; readyKey = key;
+    $('barTxt').textContent = `${files.length} ready`;
+    bShare.textContent = `Send ${files.length} to WhatsApp…`;
+    toast('Ready: tap Send to choose WhatsApp or another app');
+  };
+
+  async function zipSave(files){
+    if(files.length === 1){ save(files[0], files[0].name); return }
+    const zip = new JSZip(); files.forEach(f=>zip.file(f.name, f));
+    $('barTxt').textContent = 'Zipping…';
+    save(await zip.generateAsync({type:'blob'}), `photo-lab-${files.length}-photos.zip`);
+  }
+  bDl.onclick = async () => {
+    const list = chosen(); if(!list.length) return;
+    bShare.disabled = bDl.disabled = true;
+    const files = (ready && readyKey === list.map(p=>p.id).join()) ? ready : await render(list);
+    await zipSave(files); toast(files.length===1 ? 'Downloaded' : `Downloaded ${files.length} photos as a ZIP`); stop();
+  };
+})();
+
 </script>
 </body>
 </html>
