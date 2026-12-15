@@ -714,7 +714,7 @@ function blobOf(img, q=0.85){ const c=document.createElement('canvas'); c.width=
 async function saveMeta(ph){
   if(!Sync.quiet) Sync.changed(ph);
   if(!saveOK) return;
-  try{ await DB.put('meta', {id:ph.id, name:ph.name, w:ph.w, h:ph.h, order:ph.order, auto:ph.auto, fine:ph.fine, ai:ph.ai||null, mask:ph.mask||null, depth:ph.depth||null, mode:ph.mode||null, lookId:ph.lookId||null, geo:ph.geo||null, heal:ph.heal||null, rays:ph.rays||null, moon:ph.moon||null, boost:ph.boost||null, sync:ph.sync||null, claude:ph.claude||null, straight:ph.straight||null, aiAltered:ph.aiAltered||null, folder:ph.folder||null, thumbBlob: ph.thumbBlob || (ph.thumbBlob = await blobOf(ph.thumb))}) }
+  try{ await DB.put('meta', {id:ph.id, name:ph.name, w:ph.w, h:ph.h, order:ph.order, auto:ph.auto, fine:ph.fine, ai:ph.ai||null, mask:ph.mask||null, depth:ph.depth||null, mode:ph.mode||null, lookId:ph.lookId||null, geo:ph.geo||null, heal:ph.heal||null, rays:ph.rays||null, moon:ph.moon||null, boost:ph.boost||null, sync:ph.sync||null, claude:ph.claude||null, straight:ph.straight||null, aiAltered:ph.aiAltered||null, folder:ph.folder||null, copyOf:ph.copyOf||null, thumbBlob: ph.thumbBlob || (ph.thumbBlob = await blobOf(ph.thumb))}) }
   catch(e){ saveOK=false; toast('Couldn’t save to this phone — storage may be full') }
 }
 const metaTimers = {};
@@ -729,7 +729,7 @@ async function restore(){
     for(const m of metas){
       try{
         const tb = await createImageBitmap(m.thumbBlob); const thumb = scaled(tb, THUMB); tb.close();
-        const ph = {id:m.id, name:m.name, w:m.w, h:m.h, order:m.order, auto:m.auto, fine:m.fine||{}, ai:m.ai||undefined, mask:m.mask||undefined, depth:m.depth||undefined, mode:m.mode||undefined, lookId:m.lookId||undefined, geo:m.geo||undefined, heal:m.heal||undefined, rays:m.rays||undefined, moon:m.moon||undefined, boost:m.boost||undefined, sync:m.sync||undefined, claude:m.claude||undefined, straight:m.straight||undefined, aiAltered:m.aiAltered||undefined, folder:m.folder||null, thumb, thumbBlob:m.thumbBlob};
+        const ph = {id:m.id, name:m.name, w:m.w, h:m.h, order:m.order, auto:m.auto, fine:m.fine||{}, ai:m.ai||undefined, mask:m.mask||undefined, depth:m.depth||undefined, mode:m.mode||undefined, lookId:m.lookId||undefined, geo:m.geo||undefined, heal:m.heal||undefined, rays:m.rays||undefined, moon:m.moon||undefined, boost:m.boost||undefined, sync:m.sync||undefined, claude:m.claude||undefined, straight:m.straight||undefined, aiAltered:m.aiAltered||undefined, folder:m.folder||null, copyOf:m.copyOf||undefined, thumb, thumbBlob:m.thumbBlob};
         photos.push(ph); addTile(ph); Sync.base(ph);
       }catch(e){ /* skip a damaged entry */ }
       await new Promise(r=>setTimeout(r,0));
@@ -2912,11 +2912,28 @@ const CL_STYLES = {
   * Highlights: only pull them down where something is actually close to blowing out (clipped_highlights_pct or top_third_blown_pct above about 1), and only as much as needed; don't flatten bright scenes.
   On the prawns-under-a-blue-awning test photo this matched Luminar: temp +25, skinWarm +20, skinTint +6, vibrance +35, saturation +12, contrast +28, clarity +12, whites +12, exposure +0.15, shadows +8, orangeS +15, yellowS +15, aquaS -10, blueL +8.`],
   natural: ['Natural', `NATURAL: true to the scene, gentle. Small moves, keep colour realistic, protect highlights.`],
+  airy: ['Light & airy (wedding)', `LIGHT & AIRY, the classic bright wedding look: soft, clean and luminous.
+  * exposure +0.2 to +0.4 (less if already bright), contrast -10 to -20, highlights -10 to -20, shadows +20 to +35, blacks +10 to +20 (lifted, soft).
+  * Colour gentle and clean: vibrance +10 to +15, saturation -5 to 0, greenS -15 to -25 (muted greens), temp +5 to +10, blue skies kept soft (blueS -5 to -10).
+  * Skin light and clean: skinLight +5 to +10, skinWarm +5 to +10, skinTint +2 to +5. clarity -5 to 0, texture -5 to 0.
+  * Never blow out white dresses, skin or sky: whites at most +5; if the top third is already blown, raise exposure less.`],
+  moody: ['Moody & warm', `MOODY & WARM: deep, rich and cinematic, but faces still glow.
+  * exposure -0.1 to -0.25 (not on photos that are already dark), contrast +15 to +25, highlights -20 to -35, blacks -5 to -15 (never on night photos), clarity +5 to +10.
+  * Colour rich but restrained: vibrance +5 to +10, saturation -5 to -10, temp +10 to +20, orangeS +5 to +10, greenS -20 to -30, blueS -10 to -20.
+  * People stay the focus: subject +10 to +20 when people are in it, skinWarm +10 to +20. vignette +15 to +25 (positive = darker edges).`],
+  film: ['Soft film', `SOFT FILM, like warm portrait film: matte, gentle, nostalgic.
+  * fade +15 to +25 (matte blacks), contrast -5 to -15, highlights -15 to -25, shadows +5 to +15.
+  * Colour: temp +8 to +15, saturation -10 to -15, vibrance +5 to +10, orangeS +5 to +10 (warm skin), greenS -15 to -25, blueS -10 to -15, aquaS -10 to -20.
+  * grain +10 to +20, clarity -5 to 0, skinWarm +5 to +15. Keep exposure natural.`],
+  bw: ['Black & white', `BLACK & WHITE: a timeless print. saturation -100 and vibrance 0 (this makes it mono).
+  * Shape the tones: contrast +15 to +30, highlights -10 to -25, shadows +5 to +15, whites +5 to +10, blacks -5 to -15 (not on night photos), clarity +5 to +15.
+  * vignette +10 to +20 (positive = darker edges). Leave temp, tint, skin and colour-mixer sliders at 0.`],
 };
+function clStyleFor(ph){ const f = ph && ph.folder && typeof clFolders !== 'undefined' && clFolders.find(f=>f.id===ph.folder); return (f && f.style && CL_STYLES[f.style]) ? f.style : CL.style }
 const CL_MODELS = [['claude-sonnet-5-5', 'Sonnet 5.5 · quick'], ['claude-opus-5-5', 'Opus 5.5 · sharpest eye']];
 const CL_KEYS = ['exposure','contrast','highlights','shadows','whites','blacks','temp','tint','vibrance','saturation','golden','foliage',
   'glare','texture','clarity','dehaze','vignette','sharpen','noise','subject','skinWarm','skinTint','skinLight','skinSmooth','nightGlow','nightDetail',
-  'redS','orangeS','yellowS','greenS','aquaS','blueS','aquaL','blueL'];
+  'redS','orangeS','yellowS','greenS','aquaS','blueS','aquaL','blueL','fade','grain'];
 const CL_ASPECTS = ['orig','4:5','5:4','3:2','2:3','1:1','16:9','9:16'];
 
 /* ---------- straighten: Retouch Room's line finder (vertical lean + tilt), applied once to the full photo ---------- */
@@ -3002,9 +3019,9 @@ function clSkyFacts(ph){
 const CL_SYSTEM = `You are the editing brain inside "Photo Lab + Claude", a photo editor used by a UK wedding and event photographer whose edits get printed.
 You look at one photo and decide the edit it needs, expressed ONLY as slider values in this app (plus optional straighten and crop).
 Goal: flattering and print-ready, in the finish the photographer asks for. Fix what is wrong, then give it that finish. No special effects, fake skies or heavy filters.`;
-function clPrompt(facts){
+function clPrompt(facts, ph){
   const list = CL_KEYS.map(k=>P.find(q=>q[0]===k)).filter(Boolean).map(q=>`${q[0]} = ${q[1]} [${q[2]}..${q[3]}]`).join('\n');
-  const st = CL_STYLES[CL.style] || CL_STYLES.bright;
+  const st = CL_STYLES[clStyleFor(ph)] || CL_STYLES.bright;
   return `Measurements made on the photo: ${JSON.stringify(facts)}
 
 Finish wanted: ${st[1]}${CL.taste ? `\nThe photographer's own note on his taste: "${CL.taste.replace(/"/g,"'").slice(0,300)}"` : ''}
@@ -3076,7 +3093,7 @@ async function clEdit(ph){
   const facts = { ...photoFacts(ph), orientation: ph.w>=ph.h ? 'landscape' : 'portrait', size: ph.w+'×'+ph.h,
     ...(clSkinFacts(ph)||{}), ...clSkyFacts(ph), ...clCastFacts(ph), lines: { kv: lines.kv, tilt: -lines.ang }, smart_crop_suggestion: sug };
   delete facts.look_in_use; delete facts.auto_correct_notes;
-  const res = await clCall(b64, clPrompt(facts));
+  const res = await clCall(b64, clPrompt(facts, ph));
   // check everything before touching the photo
   const set = {}; for(const [k, v0] of Object.entries(res.set||{})){ const q = P.find(q=>q[0]===k); if(!q || !CL_KEYS.includes(k)) continue;
     const v = Number(v0); if(!Number.isFinite(v) || v===0) continue; set[k] = Math.round(clamp(v, q[2], q[3])/q[4])*q[4] }
@@ -3088,7 +3105,7 @@ async function clEdit(ph){
   snap(ph);
   ph.fine = set; ph.geo = geo && geoActive(geo) ? geo : undefined;
   let straight = null; if(res.straighten === true){ try{ straight = await clStraighten(ph, lines) }catch(e){ console.warn(e) } }
-  ph.claude = { status: 'pending', at: Date.now(), model: CL.model, scene: String(res.scene||'').slice(0,80), problems: (res.problems||[]).slice(0,6).map(s=>String(s).slice(0,90)),
+  ph.claude = { status: 'pending', at: Date.now(), model: CL.model, finish: clStyleFor(ph), scene: String(res.scene||'').slice(0,80), problems: (res.problems||[]).slice(0,6).map(s=>String(s).slice(0,90)),
     summary: String(res.summary||'').slice(0,320) + (guard.length ? ' (Safety check: ' + guard.join(', ') + '.)' : ''), tip: String(res.retouch_tip||'').slice(0,200), straight, cropped: !!ph.geo && JSON.stringify(ph.geo)!==JSON.stringify(was.geo), was, before };
   saveMetaSoon(ph); drawTile(ph); clRefreshEditor(ph);
   return ph.claude;
@@ -3716,14 +3733,122 @@ function clMoveTo(list, folderId){
 function clMoveSheet(list, after){
   const cur = list.every(p=>(p.folder||null)===(list[0].folder||null)) ? (list[0].folder||null) : undefined;
   const opts = [{id:null, name:'Main screen (no folder)'}, ...clFolders].filter(f=>f.id!==cur);
-  const sh = clSheet(`<b style="font-size:17px">Move ${list.length} photo${list.length===1?'':'s'} to…</b>
+  const N = `${list.length} photo${list.length===1?'':'s'}`;
+  const sh = clSheet(`<b style="font-size:17px" id="clMvTitle">Move ${N} to…</b>
+    <div class="clSeg"><button class="on" data-m="move">Move</button><button data-m="copy">Copy</button></div>
+    <label class="note row" id="clMvFreshRow" style="gap:6px;flex-wrap:nowrap;align-items:flex-start;display:none"><input type="checkbox" id="clMvFresh" checked><span>Copy as originals, with no edits, ready to try a different style. Untick to copy them with their edits.</span></label>
     <div style="display:flex;flex-direction:column;gap:6px">${opts.map((f,i)=>`<button class="btn ghost" data-i="${i}" style="justify-content:flex-start">${f.id?'▢ ':'⌂ '}${clEsc(f.name)}</button>`).join('')}</div>
     <div class="row"><button class="btn" id="clMvNew" style="flex:1;justify-content:center">+ New folder</button><button class="btn ghost" id="clMvX" style="flex:1;justify-content:center">Cancel</button></div>`);
+  const close = ()=>sh.remove(); let mode = 'move';
+  sh.addEventListener('click', e=>{ if(e.target===sh) close() });
+  sh.querySelectorAll('.clSeg button').forEach(b=>b.onclick=()=>{ mode = b.dataset.m; sh.querySelectorAll('.clSeg button').forEach(x=>x.classList.toggle('on', x===b));
+    sh.querySelector('#clMvTitle').textContent = (mode==='copy' ? 'Copy ' : 'Move ') + N + ' to…'; sh.querySelector('#clMvFreshRow').style.display = mode==='copy' ? 'flex' : 'none' });
+  const go = id => { const fresh = sh.querySelector('#clMvFresh').checked; close(); (mode==='copy' ? clCopyTo(list, id, fresh) : Promise.resolve(clMoveTo(list, id))).then(()=>after && after()) };
+  sh.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>go(opts[+b.dataset.i].id));
+  sh.querySelector('#clMvNew').onclick = ()=>{ const m = mode, fresh = sh.querySelector('#clMvFresh').checked; close(); clNameSheet('New folder', '', name=>{ const f = clNewFolder(name); (m==='copy' ? clCopyTo(list, f.id, fresh) : Promise.resolve(clMoveTo(list, f.id))).then(()=>after && after()) }) };
+  sh.querySelector('#clMvX').onclick = close;
+}
+
+const clRoot = p => p.copyOf || p.id;
+async function clCopyTo(list, folderId, fresh){
+  const made = []; $('barTxt').textContent = `Copying ${list.length}…`;
+  for(let i=0;i<list.length;i++){
+    const src = list[i];
+    try{
+      const id = Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+      if(fresh){
+        const o = await DB.get('files', src.id+'~orig').catch(()=>null);
+        const blob = (o && o.blob) || await getBlob(src); if(!blob) throw new Error('original missing');
+        const bmp = await createImageBitmap(blob, {imageOrientation:'from-image'});
+        const ph = {id, name:src.name, blob, w:bmp.width, h:bmp.height, fine:{}, order:Date.now()+i, folder:folderId||null, copyOf:clRoot(src)};
+        ph.thumb = scaled(bmp, THUMB); ph.auto = (src.auto && !src.straight) ? src.auto : analyse(scaled(bmp, 256)); bmp.close();
+        if(src.ai) ph.ai = src.ai; if(src.mask && !src.straight) ph.mask = src.mask;
+        photos.push(ph); addTile(ph);
+        if(saveOK){ await DB.put('files', {id, blob}); await saveMeta(ph) }
+        made.push(ph);
+      } else {
+        const blob = await getBlob(src); if(!blob) throw new Error('original missing');
+        const ph = {};
+        for(const k of Object.keys(src)){ if(['thumb','preview','blob','_gt','_gtk','_gp','_gpk','_gpSrc'].includes(k)) continue; try{ ph[k] = structuredClone(src[k]) }catch(e){ ph[k] = src[k] } }
+        Object.assign(ph, {id, order:Date.now()+i, folder:folderId||null, copyOf:clRoot(src), thumb:src.thumb, blob});
+        delete ph.sync;
+        photos.push(ph); addTile(ph);
+        if(saveOK){ await DB.put('files', {id, blob}); const o = await DB.get('files', src.id+'~orig').catch(()=>null); if(o && o.blob) await DB.put('files', {id:id+'~orig', blob:o.blob}); await saveMeta(ph) }
+        made.push(ph);
+      }
+    }catch(e){ console.warn('copy failed', e) }
+    await new Promise(r=>setTimeout(r,0));
+  }
+  updateBar(); clFolderView();
+  const where = folderId ? clFolderName(folderId) : 'the main screen';
+  toast(made.length === list.length ? `Copied ${made.length} photo${made.length===1?'':'s'} to ${where}` : `Copied ${made.length} of ${list.length} to ${where}`);
+  return made;
+}
+
+/* compare two folders: the same photos side by side, matched by the photo they were copied from */
+async function clBigRender(ph, max){
+  const b = await decode(ph); let src = scaled(b, max); b.close();
+  if(geoActive(ph.geo)){ const cr = cropRect(ph), k = Math.min(max/Math.max(cr.w,cr.h), src.width/ph.w), c = geomDraw(canvasOf(src), ph, cr, k); src = c.getContext('2d').getImageData(0,0,c.width,c.height) }
+  const pp = params(ph), s2 = prep(src, ph, pp), out = new ImageData(s2.width, s2.height); render(s2, out, pp, auxFor(s2, pp, ph));
+  const c = clMk(out.width, out.height); c.getContext('2d').putImageData(out, 0, 0); return c;
+}
+function clFinishName(f){ const k = f && f.style; return k && CL_STYLES[k] ? CL_STYLES[k][0] : '' }
+function clCompareSheet(a){
+  const others = clFolders.filter(f=>f.id!==a.id);
+  if(!others.length){ toast('Make a second folder first: select photos, Move to… › Copy'); return }
+  const roots = new Set(photos.filter(p=>p.folder===a.id).map(clRoot));
+  const sh = clSheet(`<b style="font-size:17px">Compare “${clEsc(a.name)}” with…</b>
+    <div style="display:flex;flex-direction:column;gap:6px">${others.map((f,i)=>{ const n = photos.filter(p=>p.folder===f.id && roots.has(clRoot(p))).length; return `<button class="btn ghost" data-i="${i}" style="justify-content:space-between"${n?'':' disabled'}><span>${clEsc(f.name)}</span><span class="note">${n ? n+' matching' : 'no matching photos'}</span></button>` }).join('')}</div>
+    <button class="btn ghost" id="clCmpX" style="justify-content:center">Cancel</button>`);
   const close = ()=>sh.remove();
   sh.addEventListener('click', e=>{ if(e.target===sh) close() });
-  sh.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ close(); clMoveTo(list, opts[+b.dataset.i].id); after && after() });
-  sh.querySelector('#clMvNew').onclick = ()=>{ close(); clNameSheet('New folder', '', name=>{ const f = clNewFolder(name); clMoveTo(list, f.id); after && after() }) };
-  sh.querySelector('#clMvX').onclick = close;
+  sh.querySelector('#clCmpX').onclick = close;
+  sh.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ close(); clCompare(a, others[+b.dataset.i]) });
+}
+function clCompare(fa, fb){
+  const B = new Map(); photos.filter(p=>p.folder===fb.id).forEach(p=>{ if(!B.has(clRoot(p))) B.set(clRoot(p), p) });
+  const pairs = photos.filter(p=>p.folder===fa.id && B.has(clRoot(p))).map(p=>[p, B.get(clRoot(p))]);
+  if(!pairs.length){ toast('No matching photos in those two folders'); return }
+  const tag = (f, ph) => clEsc(f.name);
+  const ov = document.createElement('div'); ov.className = 'clRev';
+  ov.innerHTML = `<h2>${clEsc(fa.name)} <span class="note">vs</span> ${clEsc(fb.name)}</h2><p class="note">${pairs.length} matching photo${pairs.length===1?'':'s'}. Tap a pair to see them big and flip between the two.</p>`;
+  pairs.forEach(([pa, pb], i)=>{
+    const it = document.createElement('div'); it.className = 'clItem';
+    it.innerHTML = `<div class="clPair"><figure class="a"><figcaption>${tag(fa, pa)}</figcaption></figure><figure class="b"><figcaption>${tag(fb, pb)}</figcaption></figure></div>`;
+    try{ it.querySelector('.a').prepend(clAfterCanvas(pa)); it.querySelector('.b').prepend(clAfterCanvas(pb)) }catch(e){ console.warn(e) }
+    it.onclick = ()=>clFlip(pairs, i, fa, fb);
+    ov.appendChild(it);
+  });
+  const bar = document.createElement('div'); bar.className = 'clRevBar';
+  bar.innerHTML = `<button class="btn" id="clCmpDone" style="min-width:140px;justify-content:center">Done</button>`;
+  bar.querySelector('#clCmpDone').onclick = ()=>{ ov.remove(); bar.remove() };
+  document.body.append(ov, bar);
+}
+function clFlip(pairs, i, fa, fb){
+  const v = document.createElement('div'); v.className = 'clFlip';
+  v.innerHTML = `<div class="clFlipTop"><button class="btn ghost" id="clFlX">✕ Close</button><span class="note" id="clFlN"></span><span style="display:flex;gap:6px"><button class="btn ghost" id="clFlP" aria-label="Previous pair">‹</button><button class="btn ghost" id="clFlNx" aria-label="Next pair">›</button></span></div>
+    <div class="clFlipImg"><span class="note">Loading full-size previews…</span></div>
+    <div class="clSeg clFlipSeg"><button data-s="0" class="on"></button><button data-s="1"></button></div>
+    <p class="note" style="text-align:center;margin:6px 0 0">Tap the photo to flip between them. Open one to fine-tune it:</p>
+    <div class="row" style="justify-content:center"><button class="btn ghost" id="clFlOpen">Open this one in the editor</button></div>`;
+  document.body.appendChild(v);
+  let side = 0, cv = [null, null], tok = 0;
+  const show = ()=>{ const box = v.querySelector('.clFlipImg'); box.innerHTML = ''; const c = cv[side];
+    if(c){ const k = Math.min(box.clientWidth / c.width, box.clientHeight / c.height); c.style.width = Math.floor(c.width*k)+'px'; c.style.height = Math.floor(c.height*k)+'px'; box.appendChild(c) } else box.innerHTML = '<span class="note">Loading full-size previews…</span>';
+    v.querySelectorAll('.clFlipSeg button').forEach(b=>b.classList.toggle('on', +b.dataset.s===side)) };
+  const load = async ()=>{ const my = ++tok; const [pa, pb] = pairs[i]; cv = [null, null];
+    v.querySelector('#clFlN').textContent = `${i+1} of ${pairs.length}`;
+    const segs = v.querySelectorAll('.clFlipSeg button'); segs[0].innerHTML = `A · ${clEsc(fa.name)}`; segs[1].innerHTML = `B · ${clEsc(fb.name)}`;
+    show();
+    try{ const ca = await clBigRender(pa, 1400); if(my!==tok) return; cv[0] = ca; show(); const cb = await clBigRender(pb, 1400); if(my!==tok) return; cv[1] = cb; show() }
+    catch(e){ try{ cv = [clAfterCanvas(pa), clAfterCanvas(pb)]; show() }catch(_){} } };
+  v.querySelector('.clFlipImg').onclick = ()=>{ side = 1 - side; show() };
+  v.querySelectorAll('.clFlipSeg button').forEach(b=>b.onclick=()=>{ side = +b.dataset.s; show() });
+  v.querySelector('#clFlX').onclick = ()=>{ tok++; v.remove() };
+  v.querySelector('#clFlP').onclick = ()=>{ if(i>0){ i--; load() } };
+  v.querySelector('#clFlNx').onclick = ()=>{ if(i<pairs.length-1){ i++; load() } };
+  v.querySelector('#clFlOpen').onclick = ()=>{ tok++; const ph = pairs[i][side]; v.remove(); document.querySelectorAll('.clRev,.clRevBar').forEach(e=>e.remove()); clCurFolder = ph.folder||null; clSaveFolders(); clFolderView(); openEditor(photos.indexOf(ph)) };
+  load();
 }
 
 function clCover(canvas, ph){
@@ -3745,9 +3870,15 @@ function clFolderView(){
   const dropB = $('drop').querySelector('b');
   if(clCurFolder){
     const f = clFolders.find(f=>f.id===clCurFolder), n = photos.filter(clInView).length;
-    box.innerHTML = `<div class="clFHead"><button class="btn ghost" id="clFBack">← All photos</button></div>
+    box.innerHTML = `<div class="clFHead" style="justify-content:space-between"><button class="btn ghost" id="clFBack">← All photos</button><button class="btn ghost" id="clFCmp">⇆ Compare with…</button></div>
       <div class="clFHead" style="margin-top:12px;flex-wrap:nowrap"><div class="clFTitle"><b>${clEsc(f.name)}</b><span class="note">${n} photo${n===1?'':'s'}</span></div>
-      <button class="btn ghost" id="clFRen">Rename</button><button class="btn ghost" id="clFDel">Delete</button></div>`;
+      <button class="btn ghost" id="clFRen">Rename</button><button class="btn ghost" id="clFDel">Delete</button></div>
+      <div class="clFHead clFStyle"><span class="note">Claude finish</span><select id="clFSt" class="clIn"><option value="">Same as Claude panel (${clEsc((CL_STYLES[CL.style]||CL_STYLES.bright)[0])})</option>${Object.entries(CL_STYLES).map(([k,v])=>`<option value="${k}">${clEsc(v[0])}</option>`).join('')}</select>
+      <button class="btn cl" id="clFEdit">✦ Edit this folder</button></div>`;
+    $('clFSt').value = f.style || '';
+    $('clFSt').onchange = ()=>{ f.style = $('clFSt').value || null; clSaveFolders(); toast(f.style ? `Claude will edit ${f.name} as “${CL_STYLES[f.style][0]}”` : `${f.name} uses the Claude panel's finish`) };
+    $('clFEdit').onclick = ()=>$('clAll').click();
+    $('clFCmp').onclick = ()=>clCompareSheet(f);
     $('clFBack').onclick = ()=>clOpenFolder(null);
     $('clFRen').onclick = ()=>clNameSheet('Rename folder', f.name, v=>{ f.name = v.slice(0,40); clSaveFolders(); clFolderView() });
     $('clFDel').onclick = ()=>clDeleteSheet(f);
@@ -3808,7 +3939,15 @@ function clBarText(){
   .clFHead .btn{padding:8px 12px;font-size:13px}
   .clFTitle{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
   .clFTitle b{font:600 22px var(--display);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .clFHead #clFBack{order:-1}`;
+  .clFStyle{margin-top:10px;flex-wrap:wrap} .clFStyle select{flex:1;min-width:150px;padding:9px 10px;font-size:14px} .clFStyle .btn{white-space:nowrap}
+  .clSeg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+  .clSeg button{all:unset;flex:1;text-align:center;padding:9px 10px;border-radius:7px;font:600 13.5px var(--sans);color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .clSeg button.on{background:var(--panel);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.25)}
+  .clFlip{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;flex-direction:column;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom))}
+  .clFlipTop{display:flex;align-items:center;justify-content:space-between;gap:8px} .clFlipTop .btn{padding:9px 12px}
+  .clFlipImg{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none}
+  .clFlipImg canvas{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;display:block}
+  .clFlipSeg{max-width:520px;width:100%;margin:0 auto}`;
   document.head.appendChild(css);
   const box = document.createElement('div'); box.id = 'clFolderBox';
   const lab = [...document.querySelectorAll('#home .label')].find(l=>/photos/i.test(l.textContent));
