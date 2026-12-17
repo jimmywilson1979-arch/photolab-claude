@@ -2146,6 +2146,8 @@ function askFinishing(n){ return new Promise(res=>{
     <button class="btn ghost" data-v="" style="justify-content:center">Cancel</button></div>`;
   sh.onclick=e=>{ const v=e.target.dataset && e.target.dataset.v; if(e.target===sh || v!==undefined){ sh.remove(); res(e.target===sh ? '' : v) } };
   document.body.appendChild(sh) }) }
+// two photos can share a name (two cameras both start at DSC_0001); the second becomes "name (2).jpg" so neither is lost
+function freeName(used, nm){ const m=nm.match(/^(.*?)(\.[^.]+)?$/), ext=m[2]||''; let n=nm, k=2; while(used.has(n.toLowerCase())) n=`${m[1]} (${k++})${ext}`; used.add(n.toLowerCase()); return n }
 let dlAllBusy=false;
 $('dlAll').onclick=async()=>{
   if(!photos.length || dlAllBusy) return; const b=$('dlAll');
@@ -2154,12 +2156,12 @@ $('dlAll').onclick=async()=>{
   try{
     const nameOf=ph=>ph.name+'-'+lookFor(ph).id+'.jpg';
     if(photos.length===1){ save(await renderFull(photos[0], fin), nameOf(photos[0])); return }
-    const PER=25, parts=Math.ceil(photos.length/PER);
+    const used=new Set(), PER=25, parts=Math.ceil(photos.length/PER);
     for(let pi=0; pi<parts; pi++){
       const zip=new JSZip(), list=photos.slice(pi*PER, (pi+1)*PER);
       for(let k=0;k<list.length;k++){ const i=pi*PER+k;
         $('barTxt').textContent=`Processing ${i+1} of ${photos.length} at full size…`; $('barProg').style.width=(i/photos.length*100)+'%';
-        try{ zip.file(nameOf(list[k]), await renderFull(list[k], fin)) }catch(e){ failed.push(list[k].name) }
+        try{ const jpg=await renderFull(list[k], fin); zip.file(freeName(used, nameOf(list[k])), jpg) }catch(e){ failed.push(list[k].name) }
         if(sel<0) delete list[k].blob; await new Promise(r=>setTimeout(r,0)) }
       $('barTxt').textContent = parts>1 ? `Zipping part ${pi+1} of ${parts}…` : 'Zipping…';
       save(await zip.generateAsync({type:'blob'}), 'photo-lab-'+look().id+(parts>1 ? `-part-${pi+1}-of-${parts}` : '')+'.zip');
@@ -2626,6 +2628,7 @@ async function describeEdit(){
   const ph=photos[sel], txt=$('descIn').value.trim(), msg=$('descMsg'); if(!ph || !txt || describing) return;
   if(!hubKey){ msg.textContent='Add your hub key first: on the main screen open “Scene check with Gemini” and paste it in. You don’t need to switch scene check on.'; return }
   const btn=$('descGo'); btn.disabled=true; describing=true; msg.textContent='Working out the settings…';
+  try{   // everything from here is inside try/finally, so a failure can't leave Go switched off
   const cur={}; for(const [k] of P) if(ph.fine[k]) cur[k]=ph.fine[k];
   const list=P.filter(q=>q[0]!=='focus').map(q=>`${q[0]} = ${q[1]} [${q[2]}..${q[3]}]`).join('\n');
   const prompt=`You are the assistant inside a photo editor. You can ONLY change slider values; you cannot repaint, remove objects or reshape faces.
@@ -2639,7 +2642,6 @@ Return JSON only: {"set": {"key": value, ...}, "summary": "one short plain-Engli
 "set" holds the FINAL values for the sliders you want to change (use 0 to reset one). Keep it natural unless they ask for something strong. Use 3 to 10 sliders.`;
   const body={ tier:'smart', json:true, caller:'photo-lab-describe', prompt };
   if($('descImg').checked){ const c=document.createElement('canvas'); c.width=ph.thumb.width; c.height=ph.thumb.height; c.getContext('2d').putImageData(ph.thumb,0,0); body.image={ mime:'image/jpeg', data:c.toDataURL('image/jpeg',0.8).split(',')[1] } }
-  try{
     const r=await fetch(GATEWAY,{ method:'POST', headers:{'Content-Type':'application/json','x-hub-key':hubKey}, body:JSON.stringify(body) });
     const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
     let res; try{ res=JSON.parse(d.text) }catch(e){ const m=String(d.text||'').match(/\{[\s\S]*\}/); res=m?JSON.parse(m[0]):null }
@@ -3689,7 +3691,7 @@ function clMatchSheet(hero){
   window.clPick = { render: l=>render(l), zipSave: f=>zipSave(f), stop: ()=>stop(), picking: ()=>picking, refresh: ()=>{ paint(); label() } };
   async function zipSave(files){
     if(files.length === 1){ save(files[0], files[0].name); return }
-    const zip = new JSZip(); files.forEach(f=>zip.file(f.name, f));
+    const zip = new JSZip(), used = new Set(); files.forEach(f=>zip.file(freeName(used, f.name), f));
     $('barTxt').textContent = 'Zipping…';
     save(await zip.generateAsync({type:'blob'}), `photo-lab-${files.length}-photos.zip`);
   }
